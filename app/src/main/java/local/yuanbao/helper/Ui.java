@@ -285,7 +285,9 @@ final class Ui {
         return n.clickable && !best.clickable;
     }
     Node dailyChatComposer(){
-        return !welfare() && !mallPage() && chatReady()?composer():null;
+        if(welfare()||mallPage()||!chatReady())return null;
+        Node editor=composer();
+        return editor!=null?editor:bottomEditor();
     }
     boolean dailyCompleted(){
         int dailyY=Integer.MAX_VALUE;
@@ -317,7 +319,9 @@ final class Ui {
         if(minePage())return false;
         if(hasDrawerId())return true;
         return (either("成长中心")!=null||either("福利中心")!=null)
-            &&(either("创建分组")!=null||either("成果空间")!=null||either("批量操作")!=null||(either("搜索")!=null&&either("抽屉页入口")==null));
+            &&(either("创建分组")!=null||either("成果空间")!=null||either("批量操作")!=null
+               ||(either("搜索")!=null&&either("抽屉页入口")==null
+                  &&!contains("按住说话")&&!has("拍照")&&!has("快速")));
     }
     boolean visitorHome(){
         if(contains("登录即可体验更多功能"))return true;
@@ -332,9 +336,41 @@ final class Ui {
         return contains("选择写作类型")||(has("AI写作")&&!welfare());
     }
     boolean chatReady(){
-        if(drawerOpen()||minePage()||visitorHome()||loginPage()||photoEditor()||either("抽屉页入口")==null)return false;
+        if(drawerOpen()||minePage()||visitorHome()||loginPage()||photoEditor()||camera())return false;
+        if(either("抽屉页入口")==null&&!chatHomeChrome())return false;
         for(Node n:nodes)if(n.shown()&&n.cls.equals("android.widget.EditText"))return true;
         return false;
+    }
+    /**
+     * 元宝 2.98+ 对话首页/新对话页：顶部「Hi，昵称」或带「新建对话 / 抽屉页入口」，
+     * 底部出现「按住说话 / 拍照 / 快速 / 成长中心」等新入口；部分版本不再提供「抽屉页入口」。
+     */
+    boolean chatHomeChrome(){
+        if(welfare()||mallPage()||orderDetailPage()||drawerOpen()||minePage()||visitorHome()||loginPage()||photoEditor()||camera())return false;
+        boolean anchor=either("抽屉页入口")!=null||!homeGreetingNickname().isEmpty()
+                ||has("新建对话")||has("AI创作")||has("拍题答疑");
+        boolean input=has("按住说话")||contains("按住说话")||has("拍照")||contains("拍照");
+        return anchor&&input;
+    }
+    /** 新版对话首页的语音输入态：底部只有「按住说话」，没有可写的文字输入框。 */
+    boolean chatVoiceMode(){
+        return chatHomeChrome()&&composer()==null&&(has("按住说话")||contains("按住说话"));
+    }
+    /** 语音输入态下用于切回键盘输入的节点：优先明确标注键盘/文字输入的控件，其次「按住说话」本身。 */
+    Node chatVoiceSwitchButton(){
+        Node voice=either("按住说话");
+        if(voice==null)voice=findContains("按住说话");
+        Node best=null;
+        for(Node n:nodes){
+            if(!n.shown())continue;
+            String t=Rules.normalized(n.text+" "+n.desc);
+            if(t.isEmpty()||t.contains("语音")||t.contains("按住说话"))continue;
+            boolean keyboard=t.contains("键盘")||t.contains("打字")||t.contains("文字输入")
+                    ||(t.contains("切换")&&t.contains("输入"));
+            if(!keyboard)continue;
+            if(best==null||(n.clickable&&!best.clickable))best=n;
+        }
+        return best!=null?best:voice;
     }
     boolean loading(){return contains("skeleton")&&!welfare()&&!chatReady()&&!drawerOpen();}
     Node current(Node previous){
@@ -1046,6 +1082,15 @@ final class Ui {
         }
         return editor;
     }
+    /** 页面存在多个输入框（如首页搜索框）时，取最底部的文字输入框作为发送框兜底。 */
+    private Node bottomEditor(){
+        Node best=null;
+        for(Node n:nodes){
+            if(!n.shown()||!"android.widget.EditText".equals(n.cls)||n.password)continue;
+            if(best==null||n.rect.bottom>best.rect.bottom)best=n;
+        }
+        return best;
+    }
     // Never treat selectable answer text as a message field, even if it advertises SET_TEXT.
     Node inputEditor(){
         Node focused=null;
@@ -1054,7 +1099,9 @@ final class Ui {
             if(n.password||focused!=null)return null;
             focused=n;
         }
-        return focused!=null?focused:composer();
+        if(focused!=null)return focused;
+        Node editor=composer();
+        return editor!=null?editor:(chatReady()?bottomEditor():null);
     }
     boolean inputMatches(String value){
         Node n=inputEditor();

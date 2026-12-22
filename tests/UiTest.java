@@ -552,9 +552,54 @@ public class UiTest {
         ok(growthDailyDone!=null&&growthDailyDone[0]==1&&growthDailyDone[1]==1);
     }
 
+    static void newChatHomeChecks(){
+        // 元宝 2.98+ 对话首页：Hi 问候 + 快速 + 成长中心 + 按住说话/拍照，且没有旧版「抽屉页入口」。
+        Ui voice=new Ui();
+        add(voice,"Hi，RadiantResilient","","android.widget.TextView",300);
+        add(voice,"使用AI功能，得积分兑好礼","","android.widget.TextView",380);
+        add(voice,"快速","","android.widget.TextView",900);
+        add(voice,"成长中心","","android.widget.TextView",2050);
+        Ui.Node talk=add(voice,"按住说话","","android.widget.Button",2150);
+        add(voice,"拍照","","android.widget.Button",2150);
+        ok(voice.chatHomeChrome());
+        ok(voice.chatVoiceMode());
+        ok(!voice.chatReady());
+        ok(voice.chatVoiceSwitchButton()==talk);
+
+        // 带明确键盘切换按钮时优先点击该按钮。
+        Ui labeled=new Ui();
+        add(labeled,"Hi，RadiantResilient","","android.widget.TextView",300);
+        add(labeled,"快速","","android.widget.TextView",900);
+        add(labeled,"成长中心","","android.widget.TextView",2050);
+        add(labeled,"按住说话","","android.widget.Button",2150);
+        Ui.Node kb=add(labeled,"","切换为键盘输入","android.widget.ImageView",2150);
+        ok(labeled.chatVoiceMode());
+        ok(labeled.chatVoiceSwitchButton()==kb);
+
+        // 新版对话页有文字输入框但缺少「抽屉页入口」：仍识别为可输入聊天页。
+        Ui typed=new Ui();
+        add(typed,"Hi，RadiantResilient","","android.widget.TextView",300);
+        add(typed,"快速","","android.widget.TextView",900);
+        Ui.Node typedEditor=add(typed,"","发消息或按住说话...","android.widget.EditText",2150);
+        ok(typed.chatReady());
+        ok(!typed.chatVoiceMode());
+        ok(typed.dailyChatComposer()==typedEditor);
+
+        // 搜索框与底部输入框并存时，每日提问取最底部输入框。
+        Ui dual=new Ui();
+        add(dual,"Hi，RadiantResilient","","android.widget.TextView",300);
+        add(dual,"快速","","android.widget.TextView",900);
+        add(dual,"搜索","","android.widget.EditText",200);
+        Ui.Node bottom=add(dual,"","发消息或按住说话...","android.widget.EditText",2150);
+        ok(dual.composer()==null);
+        ok(dual.chatReady());
+        ok(dual.dailyChatComposer()==bottom);
+        ok(dual.inputEditor()==bottom);
+    }
     public static void main(String[] args){
         photoPlanChecks();
         regressionChecks();
+        newChatHomeChecks();
         // Chat homepage with direct Welfare Center pill and top-right "新建对话" button.
         Ui chat=new Ui();add(chat,"","抽屉页入口","android.view.View",92);
         add(chat,"","新建对话","android.view.View",92);

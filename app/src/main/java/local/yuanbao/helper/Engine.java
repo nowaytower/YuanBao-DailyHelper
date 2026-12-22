@@ -981,10 +981,36 @@ class Engine {
         return false;
     }
 
+    boolean openVoiceKeyboard(Ui page)throws Exception{
+        if(page==null||!page.chatVoiceMode())return false;
+        Ui.Node toggle=page.chatVoiceSwitchButton();
+        if(toggle==null){log("每日提问：语音输入对话页未找到键盘切换入口");return false;}
+        DisplayMetrics dm=metrics();
+        if(!toggle.onScreen(dm.widthPixels,dm.heightPixels)){
+            log("每日提问：键盘切换入口越界（"+toggle.brief()+"）");
+            return false;
+        }
+        log("每日提问：对话页处于语音输入态，切换为键盘输入（"+toggle.brief()+"）");
+        float x=toggle.rect.exactCenterX(),y=toggle.rect.exactCenterY();
+        if(gesture(x,y,x,y,70)){
+            sleep(600);
+            if(waitDailyChat(4000))return true;
+        }
+        if(tapNative(toggle)&&waitDailyChat(3500))return true;
+        return false;
+    }
+
     boolean openDailyChat(Ui page)throws Exception{
-        for(int step=0;step<3;step++){
+        int voiceTries=0;
+        for(int step=0;step<4;step++){
             if(page==null)return false;
             if(page.dailyChatComposer()!=null)return step>0;
+            if(page.chatVoiceMode()){
+                if(voiceTries++>=2)return false;
+                if(openVoiceKeyboard(page))return true;
+                page=waitPage(2500);
+                continue;
+            }
             DisplayMetrics dm=metrics();
             Ui.Node ask=page.findDailyAskButton(dm.widthPixels,dm.heightPixels);
             if(ask==null && step==0){
@@ -1018,7 +1044,7 @@ class Engine {
                 if(waitDailyChat(step==0?5000:4000))return true;
             }
             // A failed click can move the page. Never reuse coordinates from the previous frame.
-            if(step<2)page=waitPage(3000);
+            if(step<3)page=waitPage(3000);
         }
         return false;
     }

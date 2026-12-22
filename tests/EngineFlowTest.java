@@ -1140,6 +1140,66 @@ public class EngineFlowTest {
         ok(reenters[0]==1&&openedChatSend[0]);
     }
 
+    static Ui voiceWelfarePage(boolean done){
+        Ui page=new Ui();
+        label(page,"规则",120);
+        label(page,"25000",490).rect=new Rect(160,490,320,545);
+        label(page,"奖品记录",490).rect=new Rect(500,490,660,545);
+        label(page,"兑换商城",490).rect=new Rect(740,490,940,545);
+        label(page,"问元宝得积分",670);
+        label(page,"倒计时3天 | 签到提醒",740);
+        label(page,done?"今日已完成":"去提问",690).rect=new Rect(810,690,990,760);
+        label(page,"探索更多任务",1860);
+        label(page,"当日凌晨0点更新任务",1860);
+        return page;
+    }
+    // 复刻 2026-12-22 日志：去提问后落到「Hi，昵称 / 快速 / 成长中心 / AI创作 / 拍题答疑 / 按住说话 / 拍照」语音输入态首页。
+    static Ui voiceChatHome(){
+        Ui page=new Ui();
+        UiTest.add(page,"","抽屉页入口","android.view.View",120);
+        label(page,"Hi，RadiantResilient",260);
+        label(page,"使用AI功能，得积分兑好礼",330);
+        label(page,"快速",900);
+        label(page,"成长中心",2050);
+        UiTest.add(page,"AI创作","","android.widget.TextView",2060);
+        UiTest.add(page,"拍题答疑","","android.widget.TextView",2070);
+        Ui.Node talk=UiTest.add(page,"按住说话","","android.widget.Button",2150);
+        talk.rect=new Rect(300,2150,600,2210);
+        Ui.Node shot=UiTest.add(page,"拍照","","android.widget.Button",2150);
+        shot.rect=new Rect(760,2150,980,2210);
+        return page;
+    }
+    static void dailyVoiceHome()throws Exception{
+        class VoiceRun extends Replay {
+            boolean daily;
+            VoiceRun(){
+                dm.widthPixels=1080;dm.heightPixels=2400;dm.density=3;
+                onAction=this::handle;
+                page=voiceWelfarePage(false);
+            }
+            void handle(String action){
+                switch(action){
+                    case "去提问":page=voiceChatHome();break;
+                    case "按住说话":page=editor("抽屉页入口");break;
+                    case "发送":daily=true;page=voiceWelfarePage(true);break;
+                    default:break;
+                }
+            }
+        }
+        VoiceRun run=new VoiceRun();
+        ok(run.runDaily());
+        ok(run.daily);
+        ok(run.logs.stream().anyMatch(l->l.contains("语音输入态")));
+        ok(run.runDaily());
+
+        // 语音首页点击「按住说话」后页面无变化：有界失败，绝不无限往返福利中心。
+        Replay stuck=new Replay();
+        stuck.dm.widthPixels=1080;stuck.dm.heightPixels=2400;stuck.dm.density=3;
+        stuck.onAction=a->{if(a.equals("去提问"))stuck.page=voiceChatHome();};
+        stuck.page=voiceWelfarePage(false);
+        ok(!stuck.openDailyChat(stuck.page));
+        ok(stuck.logs.stream().anyMatch(l->l.contains("语音输入态")));
+    }
     public static void main(String[] args)throws Exception{
         fullRun();
         recovery();
@@ -1152,6 +1212,7 @@ public class EngineFlowTest {
         reports();
         pr2ReviewFixes();
         growthCenter297();
+        dailyVoiceHome();
         System.out.println(checks+" engine flow & account checks passed");
     }
 }
