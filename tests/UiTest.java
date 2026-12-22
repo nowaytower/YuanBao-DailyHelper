@@ -595,6 +595,17 @@ public class UiTest {
         ok(dual.chatReady());
         ok(dual.dailyChatComposer()==bottom);
         ok(dual.inputEditor()==bottom);
+
+        // 2.98+ 新抽屉：元宝派 / 资料库 / 技能 / 分组（不再有创建分组/成果空间/批量操作）
+        Ui newDrawer=new Ui();
+        add(newDrawer,"成长中心","","android.widget.TextView",700);
+        add(newDrawer,"元宝派","","android.widget.TextView",820);
+        add(newDrawer,"技能","","android.widget.TextView",900);
+        add(newDrawer,"分组","","android.widget.TextView",980);
+        ok(newDrawer.drawerOpen());
+        // 聊天首页带成长中心 + 语音按钮时不能被误判为抽屉
+        ok(!voice.drawerOpen());
+        ok(!labeled.drawerOpen());
     }
     public static void main(String[] args){
         photoPlanChecks();

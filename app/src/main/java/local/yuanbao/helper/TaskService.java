@@ -61,8 +61,8 @@ public class TaskService extends AccessibilityService {
     }
 
     static String reportReason(boolean checkOnly,Engine.Summary summary){
-        if(!summary.scanComplete)return "福利中心扫描不完整，未确认全部任务。下方保留已有进度，请稍后重试。";
-        if(checkOnly)return "已完成福利中心扫描与进度核对。";
+        if(!summary.scanComplete)return "成长中心扫描不完整，未确认全部任务。下方保留已有进度，请稍后重试。";
+        if(checkOnly)return "已完成成长中心扫描与进度核对。";
         int failures=summary.failed-(summary.switchFailure.isEmpty()?0:1);
         if(failures>0)return summary.switchFailure+"有 "+failures+" 项任务未完成，可点“运行”补跑。";
         if(!summary.switchFailure.isEmpty())return summary.switchFailure;
@@ -81,7 +81,7 @@ public class TaskService extends AccessibilityService {
         android.content.SharedPreferences.Editor reset=State.prefs(this).edit().remove("pending").putBoolean("report_pending",false);
         reset.apply();
         State.startRunSession(this,checkOnly?"进度核对":"每日任务");
-        State.log(this,checkOnly?"开始检查今日进度":"开始扫描福利中心并执行任务");
+        State.log(this,checkOnly?"开始检查今日进度":"开始扫描成长中心并执行任务");
         State.notify(this,checkOnly?"正在检查进度，可从通知停止。":"正在完成每日任务，可从通知停止。",true);
         OverlayNotice.showLiveConsole(this,checkOnly?"元宝助手 · 检查进度":"元宝助手 · 运行中",this::stopTasks);
         new Thread(()->{

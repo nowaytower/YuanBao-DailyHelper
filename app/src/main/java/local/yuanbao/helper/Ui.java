@@ -318,10 +318,13 @@ final class Ui {
     boolean drawerOpen(){
         if(minePage())return false;
         if(hasDrawerId())return true;
-        return (either("成长中心")!=null||either("福利中心")!=null)
-            &&(either("创建分组")!=null||either("成果空间")!=null||either("批量操作")!=null
-               ||(either("搜索")!=null&&either("抽屉页入口")==null
-                  &&!contains("按住说话")&&!has("拍照")&&!has("快速")));
+        if(!(either("成长中心")!=null||either("福利中心")!=null))return false;
+        // 2.96/2.97 抽屉特征：创建分组 / 成果空间 / 批量操作，或"搜索"且无抽屉按钮、无聊天首页特征
+        if(either("创建分组")!=null||either("成果空间")!=null||either("批量操作")!=null)return true;
+        if(either("搜索")!=null&&either("抽屉页入口")==null
+                &&!contains("按住说话")&&!has("拍照")&&!has("快速"))return true;
+        // 2.98+ 新抽屉：元宝派 / 资料库 / 技能+分组（聊天首页与成长中心页均不含这些入口）
+        return contains("元宝派")||contains("资料库")||(either("技能")!=null&&either("分组")!=null);
     }
     boolean visitorHome(){
         if(contains("登录即可体验更多功能"))return true;

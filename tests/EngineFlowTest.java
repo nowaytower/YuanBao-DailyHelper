@@ -1200,6 +1200,48 @@ public class EngineFlowTest {
         ok(!stuck.openDailyChat(stuck.page));
         ok(stuck.logs.stream().anyMatch(l->l.contains("语音输入态")));
     }
+    static void drawerOverPhotoResult()throws Exception{
+        // 复刻 20:58 日志：P 图结果页 → 打开侧边栏 → 抽屉页仍残留「智能P图」节点 → 必须点成长中心，而不是先按返回键关抽屉。
+        Ui photo=new Ui();
+        UiTest.add(photo,"","抽屉页入口","android.view.View",120);
+        label(photo,"展开",200);
+        label(photo,"生成的图片",300);
+        label(photo,"智能P图",380);
+        label(photo,"保存图片",460);
+        label(photo,"粉色系新娘写真已生成，3:4竖幅，按2k规格输出。",540);
+        label(photo,"继续逛模板",620);
+        UiTest.add(photo,"","","android.widget.EditText",1400);
+
+        Ui drawer=new Ui();
+        label(drawer,"元宝",100);
+        label(drawer,"搜索",180);
+        label(drawer,"新建对话",260);
+        label(drawer,"AI创作",340);
+        label(drawer,"酷咖搭子Moment",420);
+        label(drawer,"操作",500);
+        label(drawer,"资料库",580);
+        label(drawer,"成长中心",700).rect=new Rect(120,700,420,760);
+        label(drawer,"元宝派",780);
+        label(drawer,"技能",840);
+        label(drawer,"分组",900);
+        label(drawer,"创建分组",960);
+        // 抽屉打开时底层 P 图结果页的节点仍留在无障碍树里
+        label(drawer,"智能P图",380);
+        label(drawer,"保存图片",460);
+
+        Ui growth=voiceWelfarePage(true);
+        Replay r=new Replay();
+        r.dm.widthPixels=720;r.dm.heightPixels=1600;r.dm.density=2;
+        r.page=photo;
+        r.onAction=a->{
+            if(a.equals("抽屉页入口"))r.page=drawer;
+            else if(a.equals("成长中心"))r.page=growth;
+        };
+        Ui result=r.center(false);
+        ok(result!=null&&result.welfare());
+        ok(r.backs==0);
+        ok(r.logs.stream().anyMatch(l->l.contains("点击侧边栏入口")));
+    }
     public static void main(String[] args)throws Exception{
         fullRun();
         recovery();
@@ -1213,6 +1255,7 @@ public class EngineFlowTest {
         pr2ReviewFixes();
         growthCenter297();
         dailyVoiceHome();
+        drawerOverPhotoResult();
         System.out.println(checks+" engine flow & account checks passed");
     }
 }

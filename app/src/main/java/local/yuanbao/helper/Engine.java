@@ -400,7 +400,7 @@ class Engine {
             return false;
         });
         if(visible){
-            log("返回福利中心：收起输入法");
+            log("返回成长中心：收起输入法");
             pressBack();
         }
         return visible;
@@ -429,7 +429,7 @@ class Engine {
             if(u.welfare()){
                 if(forceReenter&&reenterDone==0){
                     reenterDone++;
-                    log("刷新福利中心：先退回再重进以刷新进度");
+                    log("刷新成长中心：先退回再重进以刷新进度");
                     pressBack();
                     continue;
                 }
@@ -441,7 +441,7 @@ class Engine {
             }
             String page=u.describe();
             if(!page.equals(lastPage)){
-                log("前往福利中心："+page);
+                log("前往成长中心："+page);
                 lastPage=page;stuckCount=0;
             }else stuckCount++;
 
@@ -459,34 +459,25 @@ class Engine {
                 pressBack();continue;
             }
             if(u.mallPage()||u.orderDetailPage()){
-                log("页面恢复：退出兑换商城/订单页，返回福利中心");
+                log("页面恢复：退出兑换商城/订单页，返回成长中心");
                 pressBack();continue;
             }
             if(u.settingsPage()||u.accountSettingsPage()){
                 log("页面恢复：退出设置页，返回侧边栏");
                 leaveSettings();continue;
             }
-            if(!u.chatReady()&&(u.camera()||u.contains("一次框选一道题")||u.photoEditor()||u.has("智能P图")||lastActivity().endsWith("CameraCaptureActivity"))){
-                log("页面恢复：退出拍题/P图子页");
-                pressBack();continue;
-            }
-            if(u.contains("新版本")&&u.contains("立即更新")){
-                log("弹窗自愈：关闭版本更新提示");
-                pressBack();continue;
-            }
-            if(u.has("快速")&&u.has("深度")&&u.has("专家")){
-                pressBack();continue;
-            }
-            if(u.drawerOpen()){
+            // 侧边栏（抽屉）打开时底层仍可能是拍题/P图子页；必须先走侧边栏入口，不能先按返回键把抽屉关掉。
+            boolean drawerNow=u.drawerOpen();
+            if(drawerNow){
                 DisplayMetrics dm=metrics();
                 Ui.Node entry=u.findSidebarWelfareEntry(dm.widthPixels,dm.heightPixels);
                 if(entry!=null){
                     drawerClickTries++;
                     if(drawerClickTries==1){
-                        log("进入福利中心：点击侧边栏入口");
+                        log("进入成长中心：点击侧边栏入口");
                         tap(entry);clearRewardCache();sleep(800);continue;
                     }else if(drawerClickTries==2){
-                        log("进入福利中心：侧边栏入口未跳转（"+entry.brief()+"），改用无障碍点击");
+                        log("进入成长中心：侧边栏入口未跳转（"+entry.brief()+"），改用无障碍点击");
                         if(!tapNative(entry))tapGesture(entry);
                         clearRewardCache();sleep(800);continue;
                     }else{
@@ -498,26 +489,37 @@ class Engine {
             }else{
                 drawerClickTries=0;
             }
+            if(!drawerNow&&!u.chatReady()&&(u.camera()||u.contains("一次框选一道题")||u.photoEditor()||u.has("智能P图")||lastActivity().endsWith("CameraCaptureActivity"))){
+                log("页面恢复：退出拍题/P图子页");
+                pressBack();continue;
+            }
+            if(u.contains("新版本")&&u.contains("立即更新")){
+                log("弹窗自愈：关闭版本更新提示");
+                pressBack();continue;
+            }
+            if(u.has("快速")&&u.has("深度")&&u.has("专家")){
+                pressBack();continue;
+            }
             Ui.Node drawer=u.either("抽屉页入口");
             if(drawer!=null){
                 DisplayMetrics dm=metrics();
                 Ui.Node pill=u.findWelfarePill(dm.heightPixels);
                 if(pill!=null&&pillTries<2){
                     pillTries++;
-                    log("进入福利中心：点击主页入口");
+                    log("进入成长中心：点击主页入口");
                     tap(pill);clearRewardCache();sleep(800);continue;
                 }
                 if(stuckCount>=2){
                     log("页面恢复：侧边栏无响应，返回上一页重试");
                     pressBack();stuckCount=0;continue;
                 }
-                log("进入福利中心：打开侧边栏");
+                log("进入成长中心：打开侧边栏");
                 tap(drawer);sleep(600);continue;
             }
             Ui.Node backWelfare=u.either("返回成长中心");
             if(backWelfare==null)backWelfare=u.either("返回福利中心");
             if(backWelfare!=null){
-                log("进入福利中心：点击返回福利中心");
+                log("进入成长中心：点击返回成长中心");
                 tap(backWelfare);clearRewardCache();sleep(800);continue;
             }
             if(stuckCount>=5){
@@ -529,7 +531,7 @@ class Engine {
             }
             sleep(600);
         }
-        throw new IllegalStateException("多次自救后仍未能进入福利中心；当前页面："+lastPage);
+        throw new IllegalStateException("多次自救后仍未能进入成长中心；当前页面："+lastPage);
     }
 
     private static final class ScrollTracker {
@@ -557,7 +559,7 @@ class Engine {
         boolean interrupted=false;
         for(int round=0;round<2;round++){
             if(round>0){
-                log((interrupted?"扫描中途丢失福利中心":"未识别到任何任务")+"，重新进入福利中心扫描");
+                log((interrupted?"扫描中途丢失成长中心":"未识别到任何任务")+"，重新进入成长中心扫描");
                 if(!recoverToHome())break;
                 center(!interrupted);
             }
@@ -566,7 +568,7 @@ class Engine {
             for(TaskInfo info:map.values())if(info.present)return map;
         }
         if(interrupted)return null;
-        throw new IllegalStateException("福利中心扫描未识别到任何任务，请检查页面或稍后重试");
+        throw new IllegalStateException("成长中心扫描未识别到任何任务，请检查页面或稍后重试");
     }
 
     private Map<String,TaskInfo> scanFrames()throws Exception{
@@ -672,7 +674,7 @@ class Engine {
             }
             sleep(600);
         }while(now()<end);
-        log("等待生成已达上限（"+((now()-started)/1000)+"s），直接返回福利中心核对进度");
+        log("等待生成已达上限（"+((now()-started)/1000)+"s），直接返回成长中心核对进度");
     }
 
     void input(String value)throws Exception{
@@ -860,10 +862,10 @@ class Engine {
         }
         final String acct=Accounts.activeId(context);
         String tag=acct.isEmpty()?"":"["+Accounts.providerLabel(acct)+"] ";
-        log(tag+"正在扫描今日福利中心任务列表…");
+        log(tag+"正在扫描今日成长中心任务列表…");
         Map<String,TaskInfo> scanned=scanWelfare();
         if(scanned==null||scanned.size()!=Rules.IDS.length){
-            log(tag+"福利中心扫描不完整，保留已有进度并停止本轮任务");
+            log(tag+"成长中心扫描不完整，保留已有进度并停止本轮任务");
             summary.failed++;
             return summary;
         }
@@ -1137,7 +1139,7 @@ class Engine {
             int[] p=locateProgress(id);
             if(p==null){
                 Ui snap=read();
-                log(Rules.nameOf(id)+"：暂未读到进度，刷新福利中心后重试（"+(snap!=null?snap.describe():"无页面")+"）");
+                log(Rules.nameOf(id)+"：暂未读到进度，刷新成长中心后重试（"+(snap!=null?snap.describe():"无页面")+"）");
                 p=locateProgress(id);
                 if(p==null)throw new IllegalStateException("未能定位任务进度");
             }
