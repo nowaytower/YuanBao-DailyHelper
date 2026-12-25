@@ -6,7 +6,10 @@ import java.util.regex.*;
 public final class Rules {
     private static final Pattern SPACE=Pattern.compile("[\\s\\u00a0\\u200b\\u3000]+");
     public static String normalized(String s){return s==null?"":SPACE.matcher(s).replaceAll("");}
-    public static boolean sampleReady(String labels){String s=normalized(labels);return s.contains("用示例体验")&&s.contains("拍单题");}
+    public static boolean sampleReady(String labels){
+        String s=normalized(labels);
+        return s.contains("用示例体验")&&(s.contains("拍单题")||s.contains("作业批改"));
+    }
     public static long windowScore(long area,boolean active,boolean focused){return area+(area>=10000?(active?2000000000L:focused?1000000000L:0):0);}
     public static boolean cardsBelowHeading(int headingBottom,int screenHeight){return screenHeight>0&&headingBottom>screenHeight*.65;}
     public static boolean isWelfareLabel(String label){
@@ -43,18 +46,32 @@ public final class Rules {
         return s.contains("去绑定")||s.contains("绑定qq")||s.contains("绑定QQ")
             ||s.contains("绑定账号")||s.contains("绑定手机")||s.contains("请先绑定")||s.contains("未绑定");
     }
+    public static boolean isRedeemAction(String text){
+        String s=normalized(text);
+        return "兑换".equals(s)||"去兑换".equals(s);
+    }
     public static boolean isRedeemUnavailable(String text){
         String s=normalized(text);
-        return s.contains("补货中")||s.contains("已兑完")||s.contains("已达上限")||s.contains("已抢光")||s.contains("明日再来")||s.contains("已兑换");
+        return s.contains("补货中")||s.contains("已兑完")||s.contains("已达上限")||s.contains("已抢光")||s.contains("明日再来")||s.contains("已兑换")||s.contains("库存不足")||s.contains("积分不足");
     }
 
-    public static final String[] IDS={"daily","same_template","fun","writing","photo_question","photo_edit"};
-    public static final String[] NAMES={"每日提问","同款模版","趣味问答","写作主题","拍题案例","P图模板"};
+    public static final String[] IDS={"daily","same_template","fun","experience","writing","photo_question","photo_edit"};
+    public static final String[] NAMES={"每日提问","同款模版","趣味问答","体验功能","写作主题","拍题案例","P图模板"};
+
+    public static boolean isMergedFunTitle(String norm){
+        return norm!=null&&norm.contains("趣味内容得积分");
+    }
+
+    public static boolean hasStandaloneSameTemplateTitle(String norm){
+        return norm!=null&&(norm.contains("试试大家都在玩的模版")||norm.contains("试试大家都在玩的模板")
+                ||norm.contains("做同款模版得积分")||norm.contains("做同款模板得积分")||norm.contains("试试大家都在"));
+    }
 
     public static String[] markersFor(String id){
         if("daily".equals(id))return new String[]{"每日问元宝得积分","每日问元宝","签到提醒","距本轮结束还有"};
-        if("same_template".equals(id))return new String[]{"试试大家都在玩的模版","做同款模版得积分","做同款"};
-        if("fun".equals(id))return new String[]{"点击查看趣味内容","趣问元宝得积分","趣问元宝"};
+        if("same_template".equals(id))return new String[]{"试试大家都在玩的模版","试试大家都在玩的模板","做同款模版得积分","做同款模板得积分","做同款"};
+        if("fun".equals(id))return new String[]{"点击查看趣味内容","趣问元宝得积分","趣问元宝","趣味内容得积分"};
+        if("experience".equals(id))return new String[]{"体验功能得积分"};
         if("writing".equals(id))return new String[]{"使用写作能力生成结果","使用写作能力","去写作"};
         if("photo_question".equals(id))return new String[]{"拍摄题目生成结果","使用拍题能力","去拍题"};
         if("photo_edit".equals(id))return new String[]{"使用P图能力生成结果","使用P图能力","去P图"};
@@ -100,6 +117,7 @@ public final class Rules {
 
     public static boolean matchesTask(String normalized,String id){
         if(normalized==null||normalized.isEmpty())return false;
+        if("same_template".equals(id)&&isMergedFunTitle(normalized)&&!hasStandaloneSameTemplateTitle(normalized))return false;
         if("daily".equals(id)&&matchesDailyTitle(normalized))return true;
         for(String marker:markersFor(id)){
             if(normalized.contains(marker))return true;
@@ -121,6 +139,12 @@ public final class Rules {
 
     public static boolean isSingleSectionClaimed(String text){
         String norm=normalized(text);
-        return (norm.contains("已领取")||norm.contains("今日已完成"))&&countTaskSections(norm)<=1;
+        if(countTaskSections(norm)>1)return false;
+        if(norm.contains("已领取")||norm.contains("今日已完成")||norm.contains("已体验"))return true;
+        if(norm.contains("已完成")){
+            int[] p=progressOrNull(norm);
+            return p==null||p[0]>=p[1];
+        }
+        return false;
     }
 }

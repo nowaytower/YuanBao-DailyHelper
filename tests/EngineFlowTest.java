@@ -43,7 +43,7 @@ public class EngineFlowTest {
         final DisplayMetrics dm=new DisplayMetrics();
         long time;
         Ui page;
-        int taps,backs,pulls,ups,downs;
+        int taps,backs,pulls,ups,altUps,downs;
         boolean reward,stopped;
         final List<String> logs=new ArrayList<>();
         Consumer<String> onAction=label->{};
@@ -65,6 +65,7 @@ public class EngineFlowTest {
         @Override void back(){if(++backs>50)throw new AssertionError("BACK loop");onAction.accept("BACK");}
         @Override void bringForward(){pulls++;onAction.accept("FOREGROUND");}
         @Override boolean tapNative(Ui.Node n,boolean closing){return false;}
+        @Override void swipeUpAlternate()throws Exception{altUps++;swipeUp();}
         @Override boolean tryTap(float x,float y)throws Exception{return gesture(x,y,x,y,65);}
         @Override boolean gesture(float x,float y,float x2,float y2,long ms)throws Exception{
             check();
@@ -129,6 +130,7 @@ public class EngineFlowTest {
         void transition(String action){
             inline=false;
             switch(action){
+                case "UP":case "DOWN":break;
                 case "BACK":welfarePage();break;
                 case "去提问":page=editor("抽屉页入口");break;
                 case "去写作":page=editor("选择写作类型");break;
@@ -161,14 +163,14 @@ public class EngineFlowTest {
         flat.welfarePage();
         Engine.Summary initial=flat.run(true);
         String before=State.report(flat.store);
-        ok(initial.completed==2&&initial.skipped==0&&before.contains("2 / 6"));
+        ok(initial.completed==2&&initial.skipped==1&&before.contains("2 / 6"));
         for(String name:new String[]{"每日提问","写作主题","拍题案例","P图模板"})
             ok(before.contains(name+"：0/1 · 还差1次"));
         ok(flat.run(false).completed==6&&State.isTodayAllCompleted(flat.store));
 
         DailyRun clipped=new DailyRun(true);
         Engine.Summary partial=clipped.run(false);
-        ok(partial.completed==5&&partial.failed==1&&partial.skipped==0);
+        ok(partial.completed==5&&partial.failed==1&&partial.skipped==1);
         ok(clipped.writing&&clipped.photo&&clipped.edit&&!clipped.daily);
         String report=State.report(clipped.store);
         ok(!report.contains("未能定位任务进度")&&report.contains("越界"));
@@ -317,10 +319,10 @@ public class EngineFlowTest {
         moving.page=fixedHeader(0);
         moving.onAction=a->moving.page=fixedHeader(Math.min(moving.ups,4));
         Engine.TaskInfo last=moving.scanWelfare().get("photo_edit");
-        ok(moving.ups==4&&last.present&&last.done==0&&last.total==1);
+        ok(moving.ups==5&&last.present&&last.done==0&&last.total==1);
         moving.ups=0;moving.page=fixedHeader(0);
         Engine.Summary partial=moving.run(false);
-        ok(partial.scanComplete&&partial.completed==5&&partial.failed==1&&partial.skipped==0);
+        ok(partial.scanComplete&&partial.completed==5&&partial.failed==1&&partial.skipped==1);
         ok(!TaskService.shouldMarkAutoDone(true,false,partial));
         Replay r=new Replay();
         r.page=scrollPage(0);
@@ -392,7 +394,7 @@ public class EngineFlowTest {
             }
         }
         Engine.Summary empty=new Engine.Summary();
-        empty.scanComplete=true;empty.skipped=6;
+        empty.scanComplete=true;empty.skipped=Rules.IDS.length;
         ok(!TaskService.shouldMarkAutoDone(true,false,empty));
         ok(!TaskService.shouldMarkAutoDone(true,false,null));
         Replay moving=new Replay();
@@ -564,6 +566,7 @@ public class EngineFlowTest {
         State.saveTaskValue(store,"","daily","每日提问：未完成（0/1（去提问未进入可输入的聊天页））");
         State.saveTaskValue(store,"","same_template","同款模版：已完成");
         State.saveTaskValue(store,"","fun","趣味问答：已完成");
+        State.saveTaskValue(store,"","experience","体验功能：今日无此任务（已跳过）");
         State.saveTaskValue(store,"","writing","写作主题：未完成（页面显示已完成 1/1）");
         State.saveTaskValue(store,"","photo_question","拍题案例：0/1");
         State.saveTaskValue(store,"","photo_edit","P图模板：尚未完成");
@@ -616,7 +619,7 @@ public class EngineFlowTest {
         };
         fiveTasks.onAction.accept("INIT");
         Engine.Summary fiveRes=fiveTasks.run(true);
-        ok(fiveRes.scanComplete&&fiveRes.completed==5&&fiveRes.skipped==1&&fiveRes.failed==0&&fiveTasks.ups==5);
+        ok(fiveRes.scanComplete&&fiveRes.completed==5&&fiveRes.skipped==2&&fiveRes.failed==0&&fiveTasks.ups==5);
 
         // 3. writing(): succeeds even if tapping topic hides "选择写作类型" offscreen while EditText remains active.
         Replay writeShift=new Replay();
@@ -731,7 +734,7 @@ public class EngineFlowTest {
         }
         GrowthRun run=new GrowthRun();
         Engine.Summary res=run.run(false);
-        ok(res.scanComplete&&res.completed==5&&res.skipped==1&&res.failed==0);
+        ok(res.scanComplete&&res.completed==5&&res.skipped==2&&res.failed==0);
         ok(run.daily&&run.fun&&run.writing&&run.photo&&run.edit);
         ok(State.lastPoints(run.store)==25000);
         ok(State.taskValue(run.store,"","same_template").contains("今日无此任务"));
@@ -1242,6 +1245,306 @@ public class EngineFlowTest {
         ok(r.backs==0);
         ok(r.logs.stream().anyMatch(l->l.contains("点击侧边栏入口")));
     }
+    static void mergedAndExperience298()throws Exception{
+        class New298Run extends Replay {
+            boolean daily,exp,writing,photo,edit,vanishExpOnDone;
+            int funDone=0;
+            int scroll=0;
+            New298Run(boolean vanishExpOnDone){
+                this.vanishExpOnDone=vanishExpOnDone;
+                dm.widthPixels=1280;dm.heightPixels=2788;dm.density=3.5f;
+                onAction=this::handle;
+                render(0);
+            }
+            void render(int pos){
+                scroll=pos;
+                page=new Ui();
+                if(pos==0){
+                    label(page,"规则",120);
+                    label(page,"25500",500).rect=new Rect(160,500,340,560);
+                    label(page,"奖品记录",500).rect=new Rect(580,500,790,560);
+                    label(page,"兑换商城",500).rect=new Rect(890,500,1130,560);
+                    label(page,"问元宝得积分",720);
+                    label(page,"倒计时4天 | 签到提醒",800);
+                    label(page,daily?"今日已完成":"去提问",740).rect=new Rect(940,740,1160,820);
+                    Ui.Node merged=label(page,"",1200);
+                    UiTest.row(page,merged,"趣味内容得积分",1220).rect=new Rect(100,1220,560,1290);
+                    UiTest.row(page,merged,"已对话 ("+funDone+"/3)",1220).rect=new Rect(860,1220,1150,1290);
+                    UiTest.row(page,merged,"做同款",1750).rect=new Rect(380,1750,590,1830);
+                    Ui.Node a1=UiTest.row(page,merged,"去提问",1500);a1.rect=new Rect(930,1500,1130,1580);a1.clickable=true;
+                    Ui.Node a2=UiTest.row(page,merged,"去提问",1750);a2.rect=new Rect(930,1750,1130,1830);a2.clickable=true;
+                    UiTest.row(page,merged,"换一换",1900).rect=new Rect(540,1900,740,1960);
+                    if(!(exp&&vanishExpOnDone)){
+                        Ui.Node ec=label(page,"",2050);
+                        UiTest.row(page,ec,"体验功能得积分",2080).rect=new Rect(100,2080,560,2150);
+                        if(exp)UiTest.row(page,ec,"已完成",2080).rect=new Rect(950,2080,1150,2150);
+                        UiTest.row(page,ec,"作业批改",2320).rect=new Rect(160,2320,380,2390);
+                        Ui.Node gb=UiTest.row(page,ec,"功能讲解",2320);gb.rect=new Rect(660,2320,910,2400);gb.clickable=true;
+                        Ui.Node eb=UiTest.row(page,ec,"去体验",2320);eb.rect=new Rect(940,2320,1150,2400);eb.clickable=true;
+                    }
+                }else{
+                    label(page,"探索更多任务",300);
+                    label(page,"当日凌晨0点更新任务",300);
+                    label(page,"使用写作能力生成结果，已完成 ("+(writing?"1/1":"0/1")+")",700);
+                    label(page,"去写作",720);
+                    label(page,"拍摄题目生成结果，已完成 ("+(photo?"1/1":"0/1")+")",1000);
+                    UiTest.add(page,"","去拍题","android.view.View",1020);
+                    label(page,"使用P图能力生成结果，已完成 ("+(edit?"1/1":"0/1")+")",1300);
+                    label(page,"去P图",1320);
+                }
+            }
+            void handle(String action){
+                switch(action){
+                    case "UP":render(1);break;
+                    case "DOWN":render(0);break;
+                    case "BACK":render(0);break;
+                    case "抽屉页入口":page=page("成长中心");label(page,"创建分组",800);break;
+                    case "成长中心":render(0);break;
+                    case "做同款":throw new AssertionError("Should skip 做同款 inside merged card");
+                    case "功能讲解":throw new AssertionError("Should skip 功能讲解");
+                    case "换一换":throw new AssertionError("Should not tap 换一换");
+                    case "去提问":
+                        if(page.welfare()&&scroll==0){
+                            page=editor("抽屉页入口");
+                            if(daily)funDone=Math.min(3,funDone+1);
+                        }else page=editor("抽屉页入口");
+                        break;
+                    case "去体验":
+                        page=page("案例演示");
+                        label(page,"作业批改",2100);
+                        break;
+                    case "去拍题":
+                        page=page("案例演示");
+                        break;
+                    case "案例演示":
+                        if(page.contains("作业批改")){
+                            page=page("用示例体验「作业批改」");
+                            UiTest.add(page,"","拍摄","android.view.View",2350);
+                        }else{
+                            page=page("用示例体验「拍单题」");
+                            UiTest.add(page,"","拍摄","android.view.View",2350);
+                        }
+                        break;
+                    case "拍摄":
+                        if(page.contains("作业批改")){
+                            exp=true;
+                            page=editor("抽屉页入口");
+                        }else{
+                            page=page("确认");
+                        }
+                        break;
+                    case "确认":photo=true;render(0);break;
+                    case "去写作":page=editor("选择写作类型");break;
+                    case "去P图":page=page("IP角色");break;
+                    case "IP角色":page=page("小番茄");break;
+                    case "小番茄":
+                        page=editor("智能P图");label(page,"小番茄",500);label(page,"胶片柔光",1000);break;
+                    case "胶片柔光":page.inputEditor().text="变为胶片柔光";break;
+                    case "发送":
+                        if(page.writingMode())writing=true;
+                        else if(page.photoEditor())edit=true;
+                        else if(page.chatReady())daily=true;
+                        else throw new AssertionError("Unexpected send");
+                        render(0);break;
+                    case "":break;
+                    default:throw new AssertionError("Unexpected gesture "+action);
+                }
+            }
+        }
+        New298Run badgeRun=new New298Run(false);
+        Engine.Summary badgeRes=badgeRun.run(false);
+        ok(badgeRes.scanComplete&&badgeRes.completed==6&&badgeRes.skipped==1&&badgeRes.failed==0);
+        ok(badgeRun.daily&&badgeRun.funDone==3&&badgeRun.exp&&badgeRun.writing&&badgeRun.photo&&badgeRun.edit);
+        ok(State.taskValue(badgeRun.store,"","same_template").contains("今日无此任务"));
+        ok(State.isTodayAllCompleted(badgeRun.store));
+
+        New298Run vanishRun=new New298Run(true);
+        Engine.Summary vanishRes=vanishRun.run(false);
+        ok(vanishRes.scanComplete&&vanishRes.completed==6&&vanishRes.skipped==1&&vanishRes.failed==0);
+        ok(vanishRun.exp&&State.isTodayAllCompleted(vanishRun.store));
+
+        // Exact real Honor TBS WebView merged card: left 做同款 card has NO "做同款" text, right cards have NO "去提问" text.
+        List<String> tapped=new ArrayList<>();
+        Replay tbsFun=new Replay();
+        tbsFun.dm.widthPixels=1280;tbsFun.dm.heightPixels=2788;tbsFun.dm.density=3.5f;
+        tbsFun.page=new Ui();
+        UiTest.row(tbsFun.page,null,"趣味内容得积分",472).rect=new Rect(126,472,567,563);
+        UiTest.row(tbsFun.page,null,"已对话 (1/3)",490).rect=new Rect(924,490,1155,542);
+        Ui.Node leftTpl=UiTest.add(tbsFun.page,"萌萌大头照","","android.widget.Button",602);
+        leftTpl.rect=new Rect(98,602,633,1393);leftTpl.clickable=true;
+        Ui.Node rightQ1=UiTest.add(tbsFun.page,"为何坐车看手机容易晕车","","android.widget.Button",602);
+        rightQ1.rect=new Rect(651,602,1183,990);rightQ1.clickable=true;
+        Ui.Node rightQ2=UiTest.add(tbsFun.page,"秋天温差大怎么穿衣","","android.widget.Button",1004);
+        rightQ2.rect=new Rect(651,1004,1183,1393);rightQ2.clickable=true;
+        Ui.Node refresh=UiTest.add(tbsFun.page,"换一换","","android.widget.Button",1431);
+        refresh.rect=new Rect(546,1431,735,1494);refresh.clickable=true;
+        tbsFun.onAction=tapped::add;
+        tbsFun.fun(tbsFun.page);
+        ok(tapped.size()==1&&tapped.get(0).equals("为何坐车看手机容易晕车"));
+
+        // openMall() must swipe down once more when 兑换商城 is clipped behind the status bar (y=105 < 10%).
+        List<String> mallActions=new ArrayList<>();
+        Replay mallClip=new Replay();
+        mallClip.dm.widthPixels=1280;mallClip.dm.heightPixels=2788;mallClip.dm.density=3.5f;
+        mallClip.page=new Ui();
+        UiTest.row(mallClip.page,null,"问元宝得积分",300).rect=new Rect(100,300,500,360);
+        UiTest.row(mallClip.page,null,"兑换商城",105).rect=new Rect(896,105,1141,220);
+        mallClip.onAction=a->{
+            mallActions.add(a);
+            if(a.equals("DOWN")){
+                Ui lowered=new Ui();
+                UiTest.row(lowered,null,"问元宝得积分",850).rect=new Rect(100,850,500,910);
+                UiTest.row(lowered,null,"兑换商城",654).rect=new Rect(896,654,1141,770);
+                mallClip.page=lowered;
+            }else if(a.equals("兑换商城")){
+                mallClip.page=page("全部商品");
+            }
+        };
+        ok(mallClip.openMall().mallPage());
+        ok(mallClip.downs==1&&mallActions.contains("兑换商城"));
+    }
+
+    static void redesignedMall298()throws Exception{
+        Ui mallTop=new Ui();
+        Ui.Node root=UiTest.row(mallTop,null,"",0);root.rect=new Rect(0,0,1284,2790);
+        UiTest.row(mallTop,root,"我的积分：",287).rect=new Rect(105,287,318,339);
+        UiTest.row(mallTop,root,"250500",287).rect=new Rect(315,287,465,339);
+        Ui.Node hiddenBackTop=UiTest.add(mallTop,"回到顶部","","android.widget.Button",290);
+        hiddenBackTop.parent=root;root.children.add(hiddenBackTop);hiddenBackTop.rect=new Rect(980,290,1176,336);hiddenBackTop.clickable=true;
+        UiTest.row(mallTop,root,"全部商品",360).rect=new Rect(56,360,325,490);
+        UiTest.row(mallTop,root,"按热度推荐",591).rect=new Rect(70,591,381,665);
+        UiTest.row(mallTop,root,"只看可兑换",591).rect=new Rect(899,591,1214,665);
+
+        Ui.Node r1=UiTest.row(mallTop,root,"",717);r1.rect=new Rect(70,717,1214,983);
+        UiTest.row(mallTop,r1,"QQ超级会员1天卡",756).rect=new Rect(350,756,717,833);
+        UiTest.row(mallTop,r1,"10000",773).rect=new Rect(777,773,875,815);
+        Ui.Node r1Btn=UiTest.add(mallTop,"去兑换","","android.widget.Button",777);r1Btn.parent=r1;r1.children.add(r1Btn);r1Btn.rect=new Rect(931,777,1214,885);r1Btn.clickable=true;
+
+        Ui.Node r2=UiTest.row(mallTop,root,"",1281);r2.rect=new Rect(70,1281,1214,1585);
+        UiTest.row(mallTop,r2,"京东E卡10元",1358).rect=new Rect(350,1358,637,1435);
+        UiTest.row(mallTop,r2,"150000",1375).rect=new Rect(700,1375,812,1417);
+        Ui.Node r2Btn=UiTest.add(mallTop,"库存不足","","android.widget.Button",1379);r2Btn.parent=r2;r2.children.add(r2Btn);r2Btn.rect=new Rect(931,1379,1214,1487);r2Btn.clickable=true;
+
+        Ui drawer=new Ui();
+        Ui.Node dRoot=UiTest.row(drawer,null,"",0);dRoot.rect=new Rect(0,0,1284,2790);
+        Ui.Node dBg=UiTest.row(drawer,dRoot,"",100);dBg.rect=new Rect(0,100,1284,2790);
+        UiTest.row(drawer,dBg,"全部商品",360);
+        UiTest.row(drawer,dBg,"去兑换",777);
+        Ui.Node dSheet=UiTest.row(drawer,dRoot,"",800);dSheet.rect=new Rect(0,800,1284,2790);
+        UiTest.row(drawer,dSheet,"QQ超级会员1天卡",1350);
+        UiTest.row(drawer,dSheet,"每天限兑换1次",1450);
+        UiTest.row(drawer,dSheet,"10000",1560);
+        Ui.Node dConfirm=UiTest.row(drawer,dSheet,"立即兑换",2400);dConfirm.clickable=true;
+        Ui.Node dClose=UiTest.row(drawer,dSheet,"×",980);dClose.rect=new Rect(1120,980,1200,1060);dClose.clickable=true;
+
+        // 1) scrollMallToTop() must not tap 回到顶部 when 按热度推荐 + 只看可兑换 are already visible.
+        List<String> topActions=new ArrayList<>();
+        Replay topTest=new Replay();
+        topTest.dm.widthPixels=1280;topTest.dm.heightPixels=2788;topTest.dm.density=3.5f;
+        topTest.page=mallTop;
+        topTest.onAction=topActions::add;
+        topTest.scrollMallToTop();
+        ok(!topActions.contains("回到顶部"));
+
+        // 2) checkMallStatus() peeks 去兑换 drawer, validates safeRedeem, closes via ×, records 库存不足 & 积分不足.
+        List<String> chkActions=new ArrayList<>();
+        Replay chk=new Replay();
+        chk.dm.widthPixels=1280;chk.dm.heightPixels=2788;chk.dm.density=3.5f;
+        State.setRedeemItems(chk.store,new LinkedHashSet<>(Arrays.asList("QQ超级会员1天卡","京东E卡10元","腾讯视频VIP季卡")));
+        chk.page=mallTop;
+        chk.onAction=a->{
+            chkActions.add(a);
+            if(a.equals("去兑换"))chk.page=drawer;
+            else if(a.equals("×"))chk.page=mallTop;
+        };
+        chk.checkMallStatus();
+        String chkSum=State.lastRedeemSummary(chk.store);
+        ok(chkSum.contains("QQ超级会员1天卡(可兑换)")&&chkSum.contains("京东E卡10元(库存不足)")&&chkSum.contains("腾讯视频VIP季卡(积分不足)"));
+        ok(!chkActions.contains("立即兑换")&&chkActions.contains("×"));
+
+        // 3) runAutoRedeem() accepts 去兑换, confirms 立即兑换, handles 去使用 -> 立即使用.
+        Ui success=new Ui();
+        UiTest.row(success,null,"兑换成功",1100);
+        UiTest.row(success,null,"去使用",1350).clickable=true;
+        Ui order=new Ui();
+        UiTest.row(order,null,"订单详情",200);
+        UiTest.row(order,null,"商品金额",400);
+        UiTest.row(order,null,"待使用",600);
+        UiTest.row(order,null,"立即使用",2200).clickable=true;
+        Ui used=new Ui();
+        UiTest.row(used,null,"订单详情",200);
+        UiTest.row(used,null,"商品金额",400);
+        UiTest.row(used,null,"已使用",600);
+        Replay red=new Replay();
+        red.dm.widthPixels=1280;red.dm.heightPixels=2788;red.dm.density=3.5f;
+        State.setAutoRedeemEnabled(red.store,true);
+        State.setRedeemItems(red.store,new LinkedHashSet<>(Collections.singletonList("QQ超级会员1天卡")));
+        red.page=mallTop;
+        List<String> redActions=new ArrayList<>();
+        red.onAction=a->{
+            redActions.add(a);
+            if(a.equals("去兑换"))red.page=drawer;
+            else if(a.equals("立即兑换"))red.page=success;
+            else if(a.equals("去使用"))red.page=order;
+            else if(a.equals("立即使用"))red.page=used;
+            else if(a.equals("BACK"))red.page=mallTop;
+        };
+        red.runAutoRedeem();
+        ok(State.lastRedeemSummary(red.store).contains("成功兑换 QQ超级会员1天卡"));
+        ok(redActions.contains("去兑换")&&redActions.contains("立即兑换"));
+    }
+
+    static void bottomTaskScanResilience()throws Exception{
+        // 1) Normal swipeUp() stalls once on a carousel; unchanged>=1 switches to swipeUpAlternate() and reveals bottom 3 tasks.
+        Ui topFrame=new Ui();
+        label(topFrame,"兑换商城",80);label(topFrame,"奖品记录",120);label(topFrame,"规则",160);
+        label(topFrame,"问元宝得积分",250);label(topFrame,"今日已完成",300);
+        label(topFrame,"做同款模板得积分 (3/3)",600);
+        label(topFrame,"趣问元宝得积分 (3/3)",900);
+        Ui bottomFrame=new Ui();
+        label(bottomFrame,"探索更多任务",300);
+        label(bottomFrame,"使用写作能力生成结果 (0/3)",500);
+        label(bottomFrame,"拍摄题目生成结果 (0/3)",700);
+        label(bottomFrame,"使用P图能力生成结果 (0/3)",900);
+        Replay stalled=new Replay();
+        stalled.page=topFrame;
+        stalled.onAction=a->{if(stalled.altUps>=1)stalled.page=bottomFrame;};
+        Map<String,Engine.TaskInfo> m1=stalled.scanWelfare();
+        ok(stalled.altUps>=1&&m1.get("writing").present&&m1.get("photo_question").present&&m1.get("photo_edit").present);
+
+        // 2) Deep bottom settle fallback fires when main loop stops early without seeing any of the 3 bottom core tasks.
+        Replay earlyStop=new Replay(){
+            int altCalls;
+            @Override void swipeUpAlternate()throws Exception{
+                altCalls++;altUps++;
+                if(altCalls>=2)page=bottomFrame;
+                else onAction.accept("UP");
+            }
+        };
+        earlyStop.page=topFrame;
+        Map<String,Engine.TaskInfo> m2=earlyStop.scanWelfare();
+        ok(earlyStop.altUps>=2&&m2.get("writing").present&&m2.get("photo_question").present&&m2.get("photo_edit").present);
+
+        // 3) One-time mid-run rescan: initial scan misses bottom 3, daily runs, then writing triggers one rescan that finds all 3.
+        Ui initialOnlyDaily=new Ui();
+        label(initialOnlyDaily,"问元宝得积分",250);
+        label(initialOnlyDaily,"去提问",300).clickable=true;
+        Ui afterDailyWithBottom=new Ui();
+        label(afterDailyWithBottom,"问元宝得积分",250);
+        label(afterDailyWithBottom,"今日已完成",300);
+        label(afterDailyWithBottom,"使用写作能力生成结果 (1/1)",550);
+        label(afterDailyWithBottom,"拍摄题目生成结果 (1/1)",750);
+        label(afterDailyWithBottom,"使用P图能力生成结果 (1/1)",950);
+        boolean[] dailyRan={false};
+        Replay midRun=new Replay(){
+            @Override boolean runDaily(){dailyRan[0]=true;page=afterDailyWithBottom;return true;}
+        };
+        midRun.page=initialOnlyDaily;
+        Engine.Summary s3=midRun.run(false);
+        ok(dailyRan[0]&&s3.scanComplete&&s3.completed==4&&s3.failed==0);
+        ok(midRun.logs.stream().anyMatch(l->l.contains("复核未识别到的核心任务")));
+    }
+
     public static void main(String[] args)throws Exception{
         fullRun();
         recovery();
@@ -1256,6 +1559,9 @@ public class EngineFlowTest {
         growthCenter297();
         dailyVoiceHome();
         drawerOverPhotoResult();
+        mergedAndExperience298();
+        redesignedMall298();
+        bottomTaskScanResilience();
         System.out.println(checks+" engine flow & account checks passed");
     }
 }

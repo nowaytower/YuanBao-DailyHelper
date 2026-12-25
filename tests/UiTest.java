@@ -1047,6 +1047,150 @@ public class UiTest {
         ok(claimPopup.findRewardCloseButton(false)==claimText&&claimPopup.hasRewardPopupText(false));
         ok(claimPopup.findRewardCloseButton(true)==null&&!claimPopup.hasRewardPopupText(true));
 
+        // 2.98.0 merged 趣味内容得积分 card (1280x2788) & 体验功能得积分 card checks.
+        Ui merged298=new Ui();
+        row(merged298,null,"问元宝得积分",300);
+        row(merged298,null,"今日已完成",320);
+        Ui.Node mergedCard=row(merged298,null,"",700);
+        row(merged298,mergedCard,"趣味内容得积分",720).rect=new Rect(100,720,560,790);
+        row(merged298,mergedCard,"已对话 (0/3)",720).rect=new Rect(860,720,1150,790);
+        row(merged298,mergedCard,"萌萌大头...",1250).rect=new Rect(120,1250,360,1320);
+        row(merged298,mergedCard,"做同款",1250).rect=new Rect(380,1250,590,1330);
+        row(merged298,mergedCard,"供暖前家里要做哪些准备",860).rect=new Rect(660,860,1150,960);
+        Ui.Node mAsk1=row(merged298,mergedCard,"去提问",1040);mAsk1.rect=new Rect(930,1040,1130,1120);mAsk1.clickable=true;
+        Ui.Node mAsk2=row(merged298,mergedCard,"去提问",1260);mAsk2.rect=new Rect(930,1260,1130,1340);mAsk2.clickable=true;
+        row(merged298,mergedCard,"换一换",1410).rect=new Rect(540,1410,740,1470);
+        Ui.Node expCard=row(merged298,null,"",1640);
+        row(merged298,expCard,"体验功能得积分",1660).rect=new Rect(100,1660,560,1730);
+        row(merged298,expCard,"作业批改",1980).rect=new Rect(160,1980,380,2040);
+        row(merged298,expCard,"拍作业照片，马上批改对错",1820).rect=new Rect(520,1820,1160,1890);
+        Ui.Node guideBtn=row(merged298,expCard,"功能讲解",1960);guideBtn.rect=new Rect(660,1960,910,2040);guideBtn.clickable=true;
+        Ui.Node expBtn=row(merged298,expCard,"去体验",1960);expBtn.rect=new Rect(940,1960,1150,2040);expBtn.clickable=true;
+        row(merged298,null,"探索更多任务",2240).rect=new Rect(100,2240,560,2310);
+
+        ok(merged298.welfare());
+        ok(merged298.isMergedFunOnly());
+        ok(merged298.hasTaskMarker("fun")&&!merged298.hasTaskMarker("same_template")&&merged298.hasTaskMarker("experience"));
+        int[] mFunP=merged298.progressForId("fun");
+        ok(mFunP!=null&&mFunP[0]==0&&mFunP[1]==3);
+        ok(merged298.progressForId("same_template")==null);
+        ok(merged298.findDailyAskButton(1280,2788)==null);
+        ok(merged298.findExperienceButton(1280,2788)==expBtn);
+        ok(Ui.promotional(expBtn));
+        ok(merged298.experienceFeatureText(2788).contains("作业批改"));
+
+        Ui expDone=new Ui();
+        row(expDone,null,"体验功能得积分",400).rect=new Rect(100,400,560,470);
+        row(expDone,null,"已完成",400).rect=new Rect(950,400,1150,470);
+        int[] expP=expDone.progressForId("experience");
+        ok(expP!=null&&expP[0]==1&&expP[1]==1);
+
+        // Old 2.98.0 layout (MuMu 0) must still detect both same_template and fun separately.
+        Ui old298=new Ui();
+        row(old298,null,"问元宝得积分",300);
+        row(old298,null,"做同款模板得积分 (0/3)",900);
+        row(old298,null,"趣问元宝得积分",1300);
+        row(old298,null,"点击查看趣味内容 (0/3)",1350);
+        ok(!old298.isMergedFunOnly());
+        ok(old298.hasTaskMarker("same_template")&&old298.hasTaskMarker("fun")&&!old298.hasTaskMarker("experience"));
+        int[] oldTplP=old298.progressForId("same_template");
+        int[] oldFunP=old298.progressForId("fun");
+        ok(oldTplP!=null&&oldTplP[0]==0&&oldTplP[1]==3);
+        ok(oldFunP!=null&&oldFunP[0]==0&&oldFunP[1]==3);
+
+        // First-time homework grading popup ("错题自动加入错题本") must be dismissed via "暂不开启".
+        Ui wrongBook=new Ui();
+        row(wrongBook,null,"错题自动加入错题本",1100);
+        row(wrongBook,null,"错题由AI判定，请注意核实",1220);
+        Ui.Node skipBtn=row(wrongBook,null,"暂不开启",1480);skipBtn.clickable=true;
+        Ui.Node autoBtn=row(wrongBook,null,"自动添加",1480);autoBtn.clickable=true;
+        ok(wrongBook.findRewardCloseButton(false)==skipBtn);
+        ok(wrongBook.findRewardCloseButton(true)==skipBtn);
+
+        // Redesigned 2.98.0 single-column Exchange Mall (1280x2788 real node geometry from Honor TBS WebView).
+        Ui newMall=new Ui();
+        Ui.Node nmRoot=row(newMall,null,"",0);nmRoot.rect=new Rect(0,0,1284,2790);
+        Ui.Node nmSticky=row(newMall,nmRoot,"",280);nmSticky.rect=new Rect(0,280,1284,350);
+        row(newMall,nmSticky,"我的积分：",287).rect=new Rect(105,287,318,339);
+        row(newMall,nmSticky,"250500",287).rect=new Rect(315,287,465,339);
+        Ui.Node nmBackTop=add(newMall,"回到顶部","","android.widget.Button",290);
+        nmBackTop.parent=nmSticky;nmSticky.children.add(nmBackTop);nmBackTop.rect=new Rect(980,290,1176,336);nmBackTop.clickable=true;
+        row(newMall,nmRoot,"全部商品",360).rect=new Rect(56,360,325,490);
+        row(newMall,nmRoot,"音乐权益",367).rect=new Rect(350,367,605,483);
+        row(newMall,nmRoot,"按热度推荐",591).rect=new Rect(70,591,381,665);
+        row(newMall,nmRoot,"只看可兑换",591).rect=new Rect(899,591,1214,665);
+
+        Ui.Node nmList=row(newMall,nmRoot,"",717);nmList.rect=new Rect(0,717,1284,2790);
+        Ui.Node r1=row(newMall,nmList,"",717);r1.rect=new Rect(70,717,1214,983);r1.clickable=true;
+        Ui.Node r1Img=add(newMall,"QQ超级会员1天卡","","android.widget.Image",770);r1Img.parent=r1;r1.children.add(r1Img);r1Img.rect=new Rect(70,770,294,892);
+        Ui.Node r1Txt=row(newMall,r1,"QQ超级会员1天卡",756);r1Txt.rect=new Rect(350,756,717,833);
+        row(newMall,r1,"10000",773).rect=new Rect(777,773,875,815);
+        row(newMall,r1,"每天限兑换1次",840).rect=new Rect(350,840,892,903);
+        Ui.Node r1Btn=add(newMall,"去兑换","","android.widget.Button",777);r1Btn.parent=r1;r1.children.add(r1Btn);r1Btn.rect=new Rect(931,777,1214,885);r1Btn.clickable=true;
+
+        Ui.Node r2=row(newMall,nmList,"",1281);r2.rect=new Rect(70,1281,1214,1585);r2.clickable=true;
+        row(newMall,r2,"腾讯视频VIP季卡",1358).rect=new Rect(350,1358,696,1435);
+        row(newMall,r2,"500000",1375).rect=new Rect(759,1375,875,1417);
+        row(newMall,r2,"每7天限兑换1次",1442).rect=new Rect(350,1442,892,1508);
+        Ui.Node r2Btn=add(newMall,"积分不足","","android.widget.Button",1379);r2Btn.parent=r2;r2.children.add(r2Btn);r2Btn.rect=new Rect(931,1379,1214,1487);r2Btn.clickable=true;
+
+        Ui.Node r3=row(newMall,nmList,"",2184);r3.rect=new Rect(70,2184,1214,2488);r3.clickable=true;
+        row(newMall,r3,"京东E卡10元",2261).rect=new Rect(350,2261,637,2338);
+        row(newMall,r3,"150000",2278).rect=new Rect(700,2278,812,2320);
+        row(newMall,r3,"每14天限兑换1次",2345).rect=new Rect(350,2345,892,2411);
+        Ui.Node r3Btn=add(newMall,"库存不足","","android.widget.Button",2282);r3Btn.parent=r3;r3.children.add(r3Btn);r3Btn.rect=new Rect(931,2282,1214,2390);r3Btn.clickable=true;
+
+        Ui.Node offGo=add(newMall,"去兑换","","android.widget.Button",777);offGo.parent=nmRoot;nmRoot.children.add(offGo);offGo.rect=new Rect(2212,777,2495,885);offGo.clickable=true;offGo.visible=false;
+
+        row(newMall,nmRoot,"兑换商城",189).rect=new Rect(252,189,476,280);
+        row(newMall,nmRoot,"250500",206).rect=new Rect(808,206,952,262);
+        row(newMall,nmRoot,"奖品记录",196).rect=new Rect(976,196,1176,273);
+
+        ok(newMall.mallPage()&&!newMall.welfare());
+        ok(newMall.readPoints(2788)==250500);
+        Ui.MallCardMatch nm1=newMall.findMallCard("QQ超级会员1天卡",1280,2788);
+        ok(nm1.found&&"去兑换".equals(nm1.actionText)&&nm1.actionNode==r1Btn);
+        Ui.MallCardMatch nm2=newMall.findMallCard("腾讯视频VIP季卡",1280,2788);
+        ok(nm2.found&&"积分不足".equals(nm2.actionText)&&nm2.actionNode==r2Btn);
+        Ui.MallCardMatch nm3=newMall.findMallCard("京东E卡10元",1280,2788);
+        ok(nm3.found&&"库存不足".equals(nm3.actionText)&&nm3.actionNode==r3Btn);
+
+        // Flat single-column geometric fallback (no row wrapper) matches right-aligned 去兑换 on same row.
+        Ui flatNewMall=new Ui();
+        Ui.Node fTitle=row(flatNewMall,null,"QQ超级会员1天卡",756);fTitle.rect=new Rect(350,756,717,833);
+        Ui.Node fBtn=add(flatNewMall,"去兑换","","android.widget.Button",777);fBtn.rect=new Rect(931,777,1214,885);fBtn.clickable=true;
+        Ui.Node fOther=row(flatNewMall,null,"豪华绿钻VIP1天卡",1057);fOther.rect=new Rect(350,1057,717,1134);
+        Ui.Node fOtherBtn=add(flatNewMall,"去兑换","","android.widget.Button",1078);fOtherBtn.rect=new Rect(931,1078,1214,1186);fOtherBtn.clickable=true;
+        Ui.MallCardMatch fMatch=flatNewMall.findMallCard("QQ超级会员1天卡",1280,2788);
+        ok(fMatch.found&&fMatch.actionNode==fBtn);
+
+        // Redesigned drawer overlaying mall with 去兑换 background chrome must pass safeRedeem and reject overprice.
+        Ui nmDrawer=new Ui();
+        Ui.Node ndRoot=row(nmDrawer,null,"",0);ndRoot.rect=new Rect(0,0,1284,2790);
+        Ui.Node ndBg=row(nmDrawer,ndRoot,"",100);ndBg.rect=new Rect(0,100,1284,2790);
+        row(nmDrawer,ndBg,"全部商品",360);
+        row(nmDrawer,ndBg,"去兑换",777);
+        row(nmDrawer,ndBg,"库存不足",2282);
+        Ui.Node ndSheet=row(nmDrawer,ndRoot,"",800);ndSheet.rect=new Rect(0,800,1284,2790);
+        row(nmDrawer,ndSheet,"QQ超级会员1天卡",1350);
+        row(nmDrawer,ndSheet,"每天限兑换1次",1450);
+        Ui.Node ndPrice=row(nmDrawer,ndSheet,"10000",1560);
+        row(nmDrawer,ndSheet,"使用规则",1700);
+        row(nmDrawer,ndSheet,"本商品为虚拟商品，兑换后需在7天（168小时）内使用",1780);
+        Ui.Node ndConfirm=row(nmDrawer,ndSheet,"立即兑换",2400);ndConfirm.clickable=true;
+        MallCatalog.Item qq1d=MallCatalog.findByName("QQ超级会员1天卡");
+        ok("ok".equals(nmDrawer.safeRedeemReason(ndConfirm,qq1d,250500)));
+        ndPrice.text="20000";
+        ok(!"ok".equals(nmDrawer.safeRedeemReason(ndConfirm,qq1d,250500)));
+
+        // Minimal signals for redesigned mall detection & colon wallet points.
+        Ui newMallTabs=new Ui();
+        row(newMallTabs,null,"我的积分：",287).rect=new Rect(105,287,318,339);
+        row(newMallTabs,null,"250500",287).rect=new Rect(315,287,465,339);
+        row(newMallTabs,null,"按热度推荐",591);
+        row(newMallTabs,null,"只看可兑换",591);
+        ok(newMallTabs.mallPage()&&newMallTabs.readPoints(2788)==250500);
+
         System.out.println(checks+" UI self-healing & skill-discovery checks passed");
     }
 }

@@ -347,13 +347,21 @@ class Engine {
 
     void swipeUp()throws Exception{swipe(true);}
     void swipeDown()throws Exception{swipe(false);}
+    void swipeUpAlternate()throws Exception{
+        DisplayMetrics dm=metrics();
+        if(read()==null)throw new IllegalStateException("元宝已离开前台，取消滑动");
+        if(!gesture(dm.widthPixels*.18f,dm.heightPixels*.82f,
+                dm.widthPixels*.18f,dm.heightPixels*.24f,460))
+            throw new IllegalStateException("滑动未完成，需重新定位");
+        sleep(700);
+    }
     private void swipe(boolean up)throws Exception{
         DisplayMetrics dm=metrics();
         if(read()==null)throw new IllegalStateException("元宝已离开前台，取消滑动");
         if(!gesture(dm.widthPixels*.49f,dm.heightPixels*(up?.78f:.30f),
-                dm.widthPixels*.49f,dm.heightPixels*(up?.32f:.82f),up?420:380))
+                dm.widthPixels*.49f,dm.heightPixels*(up?.30f:.82f),up?420:380))
             throw new IllegalStateException("滑动未完成，需重新定位");
-        sleep(550);
+        sleep(up?600:550);
     }
 
     void pressBack()throws Exception{
@@ -571,6 +579,22 @@ class Engine {
         throw new IllegalStateException("成长中心扫描未识别到任何任务，请检查页面或稍后重试");
     }
 
+    private static boolean isBottomCoreTask(String id){
+        return "writing".equals(id)||"photo_question".equals(id)||"photo_edit".equals(id);
+    }
+
+    private int mergeScanFrame(Ui u,Map<String,TaskInfo> map){
+        int foundAll=0;
+        for(String id:Rules.IDS){
+            TaskInfo info=map.get(id);
+            if(u.hasTaskMarker(id))info.present=true;
+            int[] p=u.progressForId(id);
+            if(p!=null){info.present=true;info.done=p[0];info.total=p[1];}
+            if(info.hasProgress())foundAll++;
+        }
+        return foundAll;
+    }
+
     private Map<String,TaskInfo> scanFrames()throws Exception{
         Map<String,TaskInfo> map=new LinkedHashMap<>();
         for(String id:Rules.IDS)map.put(id,new TaskInfo());
@@ -583,35 +607,66 @@ class Engine {
         }
         scrollWelfareToTop();
         ScrollTracker tracker=new ScrollTracker();
+        boolean sawMergedFun=false,sawStandaloneSameTemplate=false;
+        int steps=0;
+        String stopReason="max_steps";
         for(int step=0;step<=5;step++){
+            steps=step+1;
             Ui u=waitPage(5000);
             requireUnblocked();
             if(u==null||u.loading()||(!u.welfare()&&!u.hasAnyTaskMarker()))return null;
+            if(u.hasMergedFunSection())sawMergedFun=true;
+            if(u.hasStandaloneSameTemplateSection())sawStandaloneSameTemplate=true;
             if(step==0){
                 log("首屏控件："+u.describe());
                 int pts=u.readPoints(metrics().heightPixels);
                 if(pts>=0)State.setLastPoints(context,pts);
             }
-            int foundAll=0;
-            for(String id:Rules.IDS){
-                TaskInfo info=map.get(id);
-                if(u.hasTaskMarker(id))info.present=true;
-                int[] p=u.progressForId(id);
-                if(p!=null){info.present=true;info.done=p[0];info.total=p[1];}
-                if(info.hasProgress())foundAll++;
-            }
+            int foundAll=mergeScanFrame(u,map);
             if(foundAll==Rules.IDS.length){
-                log("扫描完成：全部 "+Rules.IDS.length+" 项技能进度已就绪");
+                stopReason="all";
                 break;
             }
-            if(tracker.stopped(u))break;
+            if(tracker.stopped(u)){
+                stopReason="bottom";
+                break;
+            }
             if(step==5){
                 // Only treat missing cards as incomplete scan if the page was still moving.
-                if(tracker.unchanged==0)map.values().removeIf(info->!info.present);
+                if(tracker.unchanged==0){
+                    stopReason="incomplete";
+                    map.values().removeIf(info->!info.present);
+                }
                 break;
             }
-            swipeUp();
+            if(tracker.unchanged>=1)swipeUpAlternate();
+            else swipeUp();
         }
+        if(map.size()==Rules.IDS.length
+                &&!map.get("writing").present&&!map.get("photo_question").present&&!map.get("photo_edit").present){
+            for(int extraStep=0;extraStep<2;extraStep++){
+                sleep(850);
+                swipeUpAlternate();
+                steps++;
+                Ui extra=waitPage(4000);
+                requireUnblocked();
+                if(extra==null||extra.loading()||(!extra.welfare()&&!extra.hasAnyTaskMarker()))break;
+                if(extra.hasMergedFunSection())sawMergedFun=true;
+                if(extra.hasStandaloneSameTemplateSection())sawStandaloneSameTemplate=true;
+                mergeScanFrame(extra,map);
+                if(map.get("writing").present||map.get("photo_question").present||map.get("photo_edit").present){
+                    stopReason="bottom_fallback";
+                    break;
+                }
+            }
+        }
+        if(sawMergedFun&&!sawStandaloneSameTemplate){
+            TaskInfo tpl=map.get("same_template");
+            if(tpl!=null){tpl.present=false;tpl.done=-1;tpl.total=-1;}
+        }
+        int presentCount=0;
+        for(TaskInfo info:map.values())if(info.present)presentCount++;
+        log("扫描完成（共 "+steps+" 步，"+stopReason+"）：已发现 "+presentCount+" 项任务");
         return map;
     }
 
@@ -628,7 +683,8 @@ class Engine {
                 p=u.progressForId(id);
                 if(p!=null)return p;
                 if(s==5||tracker.stopped(u))break;
-                swipeUp();
+                if(tracker.unchanged>=1)swipeUpAlternate();
+                else swipeUp();
             }
         }
         return null;
@@ -873,6 +929,7 @@ class Engine {
         State.clearTodayTasksFor(context,acct);
 
         int activeCount=0,doneCount=0;
+        boolean rescannedMissing=false,ranAnyTask=false;
         for(int index=0;index<Rules.IDS.length;index++){
             check();
             String id=Rules.IDS[index];
@@ -880,6 +937,22 @@ class Engine {
             if(!State.prefs(context).getBoolean("selected_"+id,true))continue;
 
             TaskInfo info=scanned.get(id);
+            if((info==null||!info.present)&&!checkOnly&&ranAnyTask&&!rescannedMissing&&isBottomCoreTask(id)){
+                rescannedMissing=true;
+                log(tag+"复核未识别到的核心任务（"+name+"），重新扫描成长中心…");
+                center(false);
+                Map<String,TaskInfo> refreshed=scanFrames();
+                if(refreshed!=null){
+                    for(Map.Entry<String,TaskInfo> e:refreshed.entrySet()){
+                        TaskInfo rv=e.getValue();
+                        TaskInfo cur=scanned.get(e.getKey());
+                        if(rv!=null&&rv.present&&(cur==null||!cur.present)){
+                            scanned.put(e.getKey(),rv);
+                        }
+                    }
+                }
+                info=scanned.get(id);
+            }
             if(info==null||!info.present){
                 status(acct,id,name+"：今日无此任务（已跳过）");
                 summary.skipped++;
@@ -899,6 +972,7 @@ class Engine {
                 continue;
             }
 
+            ranAnyTask=true;
             log(tag+"匹配到技能并开始执行："+name);
             taskDeadline=now()+TASK_MS;
             boolean completed;
@@ -1120,12 +1194,34 @@ class Engine {
                 Ui.LearningTurn turn=null;
                 if("same_template".equals(id))sameTemplate();
                 else if("fun".equals(id))turn=fun(current);
+                else if("experience".equals(id))experience();
                 else if("writing".equals(id))writing(0);
                 else if("photo_question".equals(id))photo();
                 else edit(0);
                 waitChat(turn);
-                int[] verified=locateProgress(id);
-                if(verified!=null&&verified[0]>=verified[1])return true;
+                int[] verified=null;
+                boolean expGone=false;
+                for(int verify=0;verify<3;verify++){
+                    center(verify==2);
+                    verified=locateProgress(id);
+                    if(verified!=null&&verified[0]>=verified[1])return true;
+                    if("experience".equals(id)&&verified==null){
+                        Map<String,TaskInfo> recheck=scanFrames();
+                        if(recheck!=null){
+                            boolean anyOther=false;
+                            for(Map.Entry<String,TaskInfo> e:recheck.entrySet()){
+                                if(!"experience".equals(e.getKey())&&e.getValue().present){anyOther=true;break;}
+                            }
+                            TaskInfo expAfter=recheck.get("experience");
+                            if(anyOther&&(expAfter==null||!expAfter.present)){expGone=true;break;}
+                        }
+                    }
+                    sleep(1500);
+                }
+                if(expGone){
+                    log(Rules.nameOf(id)+"：卡片已从成长中心消失，视为已完成");
+                    return true;
+                }
                 log(Rules.nameOf(id)+"：未确认任务完成或已领取");
                 return false;
             }
@@ -1150,6 +1246,7 @@ class Engine {
             Ui.LearningTurn turn=null;
             if("same_template".equals(id))sameTemplate();
             else if("fun".equals(id))turn=fun(current);
+            else if("experience".equals(id))experience();
             else if("writing".equals(id))writing(p[0]);
             else if("photo_question".equals(id))photo();
             else edit(p[0]);
@@ -1288,11 +1385,15 @@ class Engine {
         throw new IllegalStateException("连续尝试多个同款模版均被过滤，请检查忽略名单");
     }
 
+    private static boolean hasFunAnchor(Ui ui){
+        return ui!=null&&(ui.contains(FUN)||ui.contains("趣味内容得积分")||ui.contains("趣问元宝得积分")||ui.contains("趣问元宝"));
+    }
+
     Ui.LearningTurn fun(Ui ui)throws Exception{
         long end=now()+25000;int moves=0;boolean resetTop=false;
         while(now()<end){
             if(dismissOverlays()){ui=waitPage(5000);continue;}
-            if(ui==null||!ui.contains(FUN)){
+            if(!hasFunAnchor(ui)){
                 if(moves++<4){
                     if(!resetTop){scrollWelfareToTop();resetTop=true;}
                     else swipeUp();
@@ -1307,7 +1408,7 @@ class Engine {
             for(Ui.Node n:ui.nodes){
                 if(!n.shown())continue;
                 String t=Rules.normalized(n.text+" "+n.desc);
-                if(t.contains(Rules.normalized(FUN))){
+                if(t.contains(Rules.normalized(FUN))||t.contains("趣味内容得积分")||t.contains("趣问元宝得积分")||t.contains("趣问元宝")){
                     anchorVisible=true;
                     anchorBottom=Math.max(anchorBottom,n.rect.bottom);
                 }
@@ -1316,12 +1417,14 @@ class Engine {
                 for(Ui.Node n:ui.nodes){
                     if(!n.shown()||n.rect.top<=anchorBottom)continue;
                     String t=Rules.normalized(n.text+" "+n.desc);
-                    if(t.equals("换一波")||t.equals("每日任务")||t.equals("探索更多任务")||t.contains("当日凌晨0点更新任务")){
+                    if(t.equals("换一波")||t.equals("换一换")||t.contains("体验功能得积分")
+                            ||t.equals("每日任务")||t.equals("探索更多任务")||t.contains("当日凌晨0点更新任务")){
                         lowerBound=Math.min(lowerBound,n.rect.top+Math.round(8*screen.density));
                     }
                 }
             }
             List<Ui.Node> cards=new ArrayList<>();
+            boolean mergedMode=ui.isMergedFunOnly();
             if(anchorVisible){
                 int tol=Math.round(12*screen.density);
                 int minW=Math.round(45*screen.density);
@@ -1331,8 +1434,14 @@ class Engine {
                     if(Ui.promotional(n)||n.rect.top<anchorBottom-tol||n.rect.bottom>lowerBound)continue;
                     String nt=Rules.normalized(n.text);
                     String nd=Rules.normalized(n.desc);
-                    if(nt.equals("换一波")||nt.equals("领取")||nt.equals("已领取")||nt.matches("[\\d\\s()/]+"))continue;
+                    if(nt.equals("换一波")||nt.equals("换一换")||nt.equals("领取")||nt.equals("已领取")
+                            ||nt.equals("已对话")||nt.equals("功能讲解")||nt.equals("去体验")
+                            ||nt.contains("做同款")||nd.contains("做同款")
+                            ||nt.matches("[\\d\\s()/]+")||nt.matches("已对话\\(?\\d+/\\d+\\)?"))continue;
                     boolean isAsk=nt.equals("去提问")||nd.equals("去提问")||nt.contains("去提问")||nd.contains("去提问");
+                    // Real TBS WebView exposes the left 做同款 card without "做同款" text and the two right
+                    // question buttons without "去提问" text; keep only right-column cards in merged mode.
+                    if(mergedMode&&!isAsk&&n.rect.centerX()<=screen.widthPixels*0.50f)continue;
                     boolean isCard=(n.cls.equals("android.widget.Button")||n.clickable)&&n.rect.width()>=minW&&n.rect.height()>=minH&&(!nt.isEmpty()||!nd.isEmpty());
                     if(isAsk||isCard)cards.add(n);
                 }
@@ -1389,7 +1498,8 @@ class Engine {
                 Ui.Node btn=page.either(label);
                 if(btn!=null&&!Ui.promotional(btn))return btn;
                 if(i==scroll||tracker.stopped(page))break;
-                swipeUp();
+                if(tracker.unchanged>=1)swipeUpAlternate();
+                else swipeUp();
             }
         }
         throw new IllegalStateException("未找到任务入口："+label);
@@ -1444,17 +1554,21 @@ class Engine {
     void photo()throws Exception{
         log("拍题：打开相机入口");
         tapWelfareAction("去拍题",6);
+        runCameraSampleFlow("拍题",true);
+    }
+
+    void runCameraSampleFlow(String tag,boolean requireConfirm)throws Exception{
         long end=now()+8000;
         Ui camera=waitPage(6000);
         while((camera==null||!camera.camera())&&!lastActivity().endsWith("CameraCaptureActivity")&&now()<end){
             sleep(400);camera=waitPage(5000);
         }
         if(camera==null||(!camera.camera()&&!lastActivity().endsWith("CameraCaptureActivity"))){
-            throw new IllegalStateException("拍题相机未打开，请检查相机权限");
+            throw new IllegalStateException(tag+"相机未打开，请检查相机权限");
         }
         boolean sample=camera.sampleReady();
         for(int attempt=0;!sample&&attempt<3;attempt++){
-            log("拍题：打开案例演示，第"+(attempt+1)+"次");
+            log(tag+"：打开案例演示，第"+(attempt+1)+"次");
             if(camera==null||!camera.camera())camera=waitPage(4000);
             if(camera==null||(!camera.camera()&&!lastActivity().endsWith("CameraCaptureActivity")))continue;
             if(camera.sampleReady()){sample=true;break;}
@@ -1478,12 +1592,132 @@ class Engine {
                 sleep(400);
             }while(now()<sampleDeadline);
         }
-        if(!sample)throw new IllegalStateException("拍题案例页未打开");
-        log("拍题：已确认内置示例，提交示例题");
+        if(!sample)throw new IllegalStateException(tag+"案例页未打开");
+        log(tag+"：已确认内置示例，提交示例题");
         tap(findOrThrow("拍摄",true,10000,0));
-        log("拍题：等待裁剪确认");
-        tap(findOrThrow("确认",false,15000,0));
-        log("拍题：示例已发送，等待解析");
+        if(requireConfirm){
+            log(tag+"：等待裁剪确认");
+            tap(findOrThrow("确认",false,15000,0));
+            log(tag+"：示例已发送，等待解析");
+            return;
+        }
+        long confirmEnd=now()+15000;
+        while(now()<confirmEnd){
+            Ui u=waitPage(2000);
+            if(u!=null){
+                for(String label:new String[]{"确认","开始批改","立即批改","确定"}){
+                    Ui.Node btn=u.either(label);
+                    if(btn!=null&&!Ui.promotional(btn)){
+                        tap(btn);
+                        log(tag+"：示例已提交，等待解析");
+                        return;
+                    }
+                }
+                if(u.generating()||u.chatReady()||u.welfare()){
+                    log(tag+"：示例已直接提交，等待解析");
+                    return;
+                }
+            }
+            sleep(400);
+        }
+        throw new IllegalStateException(tag+"：拍摄示例后未确认提交");
+    }
+
+    void experience()throws Exception{
+        DisplayMetrics dm=metrics();
+        Ui.Node btn=null;
+        String feature="";
+        for(int pass=0;pass<2&&btn==null;pass++){
+            if(pass==1)scrollWelfareToTop();
+            ScrollTracker tracker=new ScrollTracker();
+            for(int i=0;i<=6;i++){
+                Ui page=waitPage(4000);
+                if(page==null||(!page.welfare()&&!page.hasAnyTaskMarker()))break;
+                btn=page.findExperienceButton(dm.widthPixels,dm.heightPixels);
+                if(btn!=null){
+                    feature=page.experienceFeatureText(dm.heightPixels);
+                    break;
+                }
+                if(i==6||tracker.stopped(page))break;
+                if(tracker.unchanged>=1)swipeUpAlternate();
+                else swipeUp();
+            }
+        }
+        if(btn==null)throw new IllegalStateException("未找到任务入口：去体验");
+        if(btn.rect.bottom>dm.heightPixels*.90f){
+            swipeUp();
+            Ui afterScroll=waitPage(3000);
+            btn=afterScroll==null?null:afterScroll.findExperienceButton(dm.widthPixels,dm.heightPixels);
+            if(btn==null)throw new IllegalStateException("滚动后任务入口消失：去体验");
+            if(feature.isEmpty()&&afterScroll!=null)feature=afterScroll.experienceFeatureText(dm.heightPixels);
+        }
+        log("体验功能：点击去体验"+(feature.isEmpty()?"":"（"+feature+"）"));
+        tap(btn);
+        long leaveEnd=now()+4500;
+        boolean left=false;
+        while(now()<leaveEnd){
+            Ui cur=waitPage(2000);
+            if(cur!=null&&!cur.welfare()){left=true;break;}
+            sleep(300);
+        }
+        if(!left){
+            Ui retryUi=read();
+            Ui.Node retryBtn=retryUi!=null?retryUi.findExperienceButton(dm.widthPixels,dm.heightPixels):null;
+            if(retryBtn!=null){
+                if(!tapNative(retryBtn))tapGesture(retryBtn);
+                sleep(800);
+            }
+        }
+        long end=now()+8000;
+        Ui last=null;
+        while(now()<end){
+            Ui page=waitPage(2000);
+            if(page!=null&&!page.welfare()){
+                last=page;
+                if(page.camera()||lastActivity().endsWith("CameraCaptureActivity")){
+                    runCameraSampleFlow("体验功能",false);
+                    return;
+                }
+                if(page.writingMode()||page.either("请输入你要写的主题")!=null){
+                    Ui.Node topic=page.either("请输入你要写的主题");
+                    if(topic!=null)tap(topic);
+                    input("写一段关于清晨阳光的简短随笔。");
+                    tap(findChatSendButton(12000));
+                    return;
+                }
+                if(page.photoEditor()||page.either("IP角色")!=null){
+                    Ui.Node ip=findEither("IP角色",10000,0);
+                    if(ip!=null)tap(ip);
+                    Ui.Node tomato=findOrThrowEither("小番茄",12000,0);
+                    tap(tomato);
+                    Ui.PhotoPlan plan=new Ui.PhotoPlan(0,dm.widthPixels,dm.heightPixels);
+                    sendPhotoEdit(plan,dm.density);
+                    return;
+                }
+                Ui.Node tplSend=page.findTemplateSendButton(dm.widthPixels,dm.heightPixels);
+                if(tplSend!=null){
+                    String inspect=page.templateTitle(dm.heightPixels)+" "+page.templatePromptText(dm.heightPixels);
+                    if(Rules.isVideoTemplate(inspect))throw new IllegalStateException("体验功能打开了视频模版，已安全跳过");
+                    tap(tplSend);
+                    return;
+                }
+                if(page.generating())return;
+                // 2.98+ 语音输入首页兜底：先切回键盘输入，再用发送框提交示例。
+                if(page.chatVoiceMode()&&openVoiceKeyboard(page)){
+                    Ui switched=waitPage(2500);
+                    if(switched!=null)page=switched;
+                }
+                Ui.Node composer=page.dailyChatComposer();
+                if(composer!=null){
+                    tapNode(composer,.5f,false);
+                    input("请简单演示一下这个功能。");
+                    tap(findChatSendButton(12000));
+                    return;
+                }
+            }
+            sleep(350);
+        }
+        throw new IllegalStateException("体验功能：未进入可识别的功能页（"+(last!=null?last.describe():"无页面")+"）");
     }
 
     void edit(int done)throws Exception{
@@ -1601,10 +1835,13 @@ class Engine {
         int unchanged=0;
         int moves=0;
         boolean finalRead=false;
+        int safeTop=Math.round(height*0.10f);
         while(true){
             if(top!=null && top.mallPage())return top;
             Ui.Node entry=top==null?null:top.mallEntry(height);
-            if(entry!=null){
+            String current=top==null?"":top.stableDescribe();
+            unchanged=!current.isEmpty() && current.equals(previous)?unchanged+1:0;
+            if(entry!=null&&(entry.rect.top>=safeTop||finalRead||moves>=5||unchanged>=2)){
                 int pts=top.readPoints(height);
                 if(pts>=0)State.setLastPoints(context,pts);
                 log("积分兑换：进入兑换商城（回滑 "+moves+" 次）");
@@ -1612,8 +1849,6 @@ class Engine {
                 break;
             }
             if(finalRead)throw new IllegalStateException("回滑 "+moves+" 次后仍未找到「兑换商城」入口");
-            String current=top==null?"":top.stableDescribe();
-            unchanged=!current.isEmpty() && current.equals(previous)?unchanged+1:0;
             if(moves>=5 || unchanged>=2 || top==null || !top.welfare()){
                 // One last WebView refresh without swiping on an unrelated page.
                 finalRead=true;
@@ -1636,6 +1871,7 @@ class Engine {
 
     void scrollMallToTop()throws Exception{
         Ui u=waitPage(3500);
+        if(u!=null&&u.contains("按热度推荐")&&u.contains("只看可兑换"))return;
         if(u!=null){
             Ui.Node backTop=u.either("回到顶部");
             if(backTop==null)backTop=u.findContains("回到顶部");
@@ -1644,7 +1880,7 @@ class Engine {
         String prev="";
         for(int i=0;i<6;i++){
             u=waitPage(3000);
-            if(u!=null&&u.contains("全部商品")&&!u.contains("回到顶部"))return;
+            if(u!=null&&((u.contains("全部商品")&&!u.contains("回到顶部"))||(u.contains("按热度推荐")&&u.contains("只看可兑换"))))return;
             String d=u!=null?u.stableDescribe():"";
             if(i>0&&!d.isEmpty()&&d.equals(prev))return;
             prev=d;
@@ -1695,7 +1931,7 @@ class Engine {
                     if(statuses.containsKey(item.name))continue;
                     Ui.MallCardMatch m=page.findMallCard(item.name,dm.widthPixels,dm.heightPixels);
                     if(m.found&&m.actionNode!=null){
-                        if(!"兑换".equals(m.actionText)){
+                        if(!Rules.isRedeemAction(m.actionText)){
                             statuses.put(item.name,m.actionText);
                         }else{
                             // Peek inside product drawer (read-only) to distinguish "立即兑换" vs "兑换已达上限".
@@ -1894,7 +2130,7 @@ class Engine {
                 skipped.add(item.name+"(未上架)");
                 continue;
             }
-            if(Rules.isRedeemUnavailable(match.actionText)||!"兑换".equals(match.actionText)){
+            if(Rules.isRedeemUnavailable(match.actionText)||!Rules.isRedeemAction(match.actionText)){
                 log("积分兑换：「"+item.name+"」当前状态为「"+match.actionText+"」，跳过");
                 skipped.add(item.name+"("+match.actionText+")");
                 continue;

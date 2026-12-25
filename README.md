@@ -7,7 +7,7 @@
 基于 Android 原生无障碍服务的腾讯元宝每日积分与自动兑换助手 · 纯净开源 · 本地运行
 
 <p align="center" style="display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap;">
-  <a href="https://github.com/Karos44/YuanBao-DailyHelper/releases/latest"><img src="https://img.shields.io/badge/Version-v1.0.63-3B82F6?style=flat-square" height="20" alt="Version" style="display: inline-block; vertical-align: middle;" /></a>
+  <a href="https://github.com/Karos44/YuanBao-DailyHelper/releases/latest"><img src="https://img.shields.io/badge/Version-v1.0.67-3B82F6?style=flat-square" height="20" alt="Version" style="display: inline-block; vertical-align: middle;" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" height="20" alt="License: MIT" style="display: inline-block; vertical-align: middle;" /></a>
   <a href="https://linux.do/"><img src="https://img.shields.io/badge/Community-LINUX%20DO-06B6D4?style=flat-square" height="20" alt="LINUX DO" style="display: inline-block; vertical-align: middle;" /></a>
   <img src="https://img.shields.io/badge/Platform-Android%208.0%2B-A78BFA?style=flat-square" height="20" alt="Platform" style="display: inline-block; vertical-align: middle;" />
@@ -37,8 +37,8 @@
 
 ## 核心功能
 
-- **一键跑完 6 大每日积分任务**
-  - 自动完成 **每日提问、同款模版、趣味问答、写作主题、拍题案例、P 图模板**，实时识别已完成与未上架项，不重复白跑。
+- **一键跑完 7 大每日积分任务**
+  - 自动完成 **每日提问、同款模版、趣味问答、体验功能、写作主题、拍题案例、P 图模板**，实时识别已完成与未上架项，不重复白跑。
   - 自动关闭积分奖励弹窗与引导提示；内置动效/视频模版安检与忽略名单，遇到会卡死的视频模版自动跳过换卡。
 - **积分商城自动兑换（低价优先 · 稳健策略）**
   - 内置 **38 款兑换商品**（8 大应用分类 + 实时搜索 + 多选勾选），任务完成后自动读取最新积分余额并按**低价优先**自动兑换与使用。
@@ -81,7 +81,7 @@ python build.py
 # 构建正式发布版 APK（自动关闭 debuggable，使用本机 release.keystore 签名）
 python build.py --release
 
-# 运行全量离线单元测试（212 项逻辑断言 + 254 条真机/模拟器快照回放检查）
+# 运行全量离线单元测试（653 项逻辑断言与快照回放检查）
 python test.py
 ```
 

@@ -24,6 +24,7 @@ final class Ui {
     static String value(CharSequence c){return c==null?"":c.toString();}
     static Ui read(TaskService service)throws Exception{
         return service.onMain(()->{
+            if(android.os.Build.VERSION.SDK_INT>=33){try{service.clearCache();}catch(Throwable ignored){}}
             AccessibilityNodeInfo root=targetRoot(service);
             if(root==null)return null;
             try{
@@ -34,6 +35,7 @@ final class Ui {
     }
     static Ui readAnyActive(TaskService service)throws Exception{
         return service.onMain(()->{
+            if(android.os.Build.VERSION.SDK_INT>=33){try{service.clearCache();}catch(Throwable ignored){}}
             AccessibilityNodeInfo root=service.getRootInActiveWindow();
             if(root==null)return null;
             try{
@@ -247,6 +249,79 @@ final class Ui {
         Node fallback=either("成长中心");
         return fallback!=null?fallback:either("福利中心");
     }
+    boolean hasMergedFunSection(){
+        for(Node n:nodes){
+            if(!n.shown())continue;
+            if(Rules.isMergedFunTitle(Rules.normalized(n.text))||Rules.isMergedFunTitle(Rules.normalized(n.desc)))return true;
+        }
+        return false;
+    }
+    boolean hasStandaloneSameTemplateSection(){
+        for(Node n:nodes){
+            if(!n.shown())continue;
+            if(Rules.hasStandaloneSameTemplateTitle(Rules.normalized(n.text))||Rules.hasStandaloneSameTemplateTitle(Rules.normalized(n.desc)))return true;
+        }
+        return false;
+    }
+    boolean isMergedFunOnly(){
+        return hasMergedFunSection()&&!hasStandaloneSameTemplateSection();
+    }
+    private static boolean experienceAdLabel(String norm){
+        for(String w:new String[]{"开通会员","立即开通","立即购买","立即下载","广告","立即更新","功能讲解"})
+            if(norm.contains(w))return true;
+        return false;
+    }
+    private int[] experienceBounds(int screenHeight){
+        int expY=-1;
+        for(Node n:nodes){
+            if(!n.shown())continue;
+            String t=Rules.normalized(n.text+" "+n.desc);
+            if(t.contains("体验功能得积分")&&(expY<0||n.rect.top<expY))expY=n.rect.top;
+        }
+        if(expY<0)return null;
+        int endY=screenHeight>0?expY+Math.round(screenHeight*0.45f):expY+900;
+        for(Node n:nodes){
+            if(!n.shown()||n.rect.top<=expY+20)continue;
+            String t=Rules.normalized(n.text+" "+n.desc);
+            if(t.contains("探索更多任务")||t.contains("当日凌晨0点更新任务")||t.contains("邀2名新用户")
+                    ||t.contains("使用写作能力")||t.contains("使用拍题能力")||t.contains("使用P图能力")){
+                endY=Math.min(endY,n.rect.top);
+            }
+        }
+        return new int[]{expY,endY};
+    }
+    Node findExperienceButton(int screenWidth,int screenHeight){
+        int[] range=experienceBounds(screenHeight);
+        if(range==null)return null;
+        int expY=range[0],endY=range[1];
+        LinkedHashMap<String,Node> uniq=new LinkedHashMap<>();
+        for(Node n:findAll("去体验",false))uniq.put(n.rect.toShortString(),n);
+        for(Node n:findAll("去体验",true))uniq.putIfAbsent(n.rect.toShortString(),n);
+        boolean checkBounds=screenWidth>0&&screenHeight>0;
+        Node best=null;
+        for(Node n:uniq.values()){
+            if(experienceAdLabel(Rules.normalized(texts(n))))continue;
+            if(n.rect.top<expY-20||n.rect.top>=endY)continue;
+            if(checkBounds&&!n.onScreen(screenWidth,screenHeight))continue;
+            if(best==null||preferDailyAsk(n,best,expY))best=n;
+        }
+        return best;
+    }
+    String experienceFeatureText(int screenHeight){
+        int[] range=experienceBounds(screenHeight);
+        if(range==null)return "";
+        int expY=range[0],endY=range[1];
+        LinkedHashSet<String> parts=new LinkedHashSet<>();
+        for(Node n:nodes){
+            if(!n.shown()||n.rect.top<expY-10||n.rect.top>=endY)continue;
+            String raw=Rules.normalized(n.text.isEmpty()?n.desc:n.text);
+            if(raw.isEmpty()||raw.length()>30||raw.contains("体验功能得积分")
+                    ||raw.equals("功能讲解")||raw.equals("去体验")||raw.matches("[\\d+]+"))continue;
+            parts.add(raw);
+            if(parts.size()>=4)break;
+        }
+        return String.join(" ",parts);
+    }
     Node findDailyAskButton(){return findDailyAskButton(0,0);}
     Node findDailyAskButton(int screenWidth,int screenHeight){
         int dailyY=-1,funY=Integer.MAX_VALUE;
@@ -254,7 +329,10 @@ final class Ui {
             if(!n.shown())continue;
             String t=Rules.normalized(n.text+" "+n.desc);
             if(Rules.matchesTask(t,"daily")&&(dailyY<0||n.rect.top<dailyY))dailyY=n.rect.top;
-            if((t.contains("趣问元宝")||t.contains("点击查看趣味内容")||t.contains("做同款模版")||t.contains("试试大家都在玩的模版"))&&n.rect.top<funY)funY=n.rect.top;
+            if((t.contains("趣问元宝")||t.contains("点击查看趣味内容")||t.contains("趣味内容得积分")
+                    ||t.contains("体验功能得积分")||t.contains("做同款模版")||t.contains("做同款模板")
+                    ||t.contains("试试大家都在玩的模版")||t.contains("试试大家都在玩的模板")
+                    ||t.contains("试试大家都在"))&&n.rect.top<funY)funY=n.rect.top;
         }
         if(dailyY<0)return null;
         LinkedHashMap<String,Node> uniq=new LinkedHashMap<>();
@@ -406,8 +484,9 @@ final class Ui {
         return false;
     }
     private boolean welfareTasks(){
-        return hasDailyTitle()||containsAny("当日凌晨0点更新任务","探索更多任务","做同款模版得积分","试试大家都在玩的模版",
-                "趣问元宝","点击查看趣味内容","使用写作能力生成结果","拍摄题目生成结果","使用P图能力生成结果");
+        return hasDailyTitle()||containsAny("当日凌晨0点更新任务","探索更多任务","做同款模版得积分","做同款模板得积分",
+                "试试大家都在玩的模版","试试大家都在玩的模板","趣问元宝","点击查看趣味内容","趣味内容得积分",
+                "体验功能得积分","使用写作能力生成结果","拍摄题目生成结果","使用P图能力生成结果");
     }
     // The daily sign-in card can be visible while the wallet is still above the viewport.
     Node mallEntry(int height){
@@ -458,10 +537,10 @@ final class Ui {
         if(camera()||has("立即兑换"))return null;
         if(inRedeemFlow&&(has("去使用")||contains("兑换成功")||orderDetailPage()))return null;
         boolean guide=(contains("新版本")&&contains("立即更新"))||
-                containsAny("新功能","青少年模式","未成年人模式","无水印保存功能","产物挪到这里");
+                containsAny("新功能","青少年模式","未成年人模式","无水印保存功能","产物挪到这里","错题自动加入错题本");
         if(!guide&&!rewardMessage())return null;
         String[] labels=guide
-            ?new String[]{"暂不更新","以后再说","下次再说","我知道了","知道了","跳过","关闭","取消","close"}
+            ?new String[]{"暂不开启","暂不更新","以后再说","下次再说","我知道了","知道了","跳过","关闭","取消","close"}
             :new String[]{"开心收下","收下","我知道了","知道了","close","关闭"};
         for(String label:labels){
             for(boolean desc:new boolean[]{false,true}){
@@ -475,6 +554,7 @@ final class Ui {
         return false;
     }
     boolean hasTaskMarker(String id){
+        if("same_template".equals(id)&&isMergedFunOnly())return false;
         for(Node n:nodes){
             if(!n.shown())continue;
             if(Rules.matchesTask(Rules.normalized(n.text),id)||Rules.matchesTask(Rules.normalized(n.desc),id))return true;
@@ -502,6 +582,7 @@ final class Ui {
         return b.toString();
     }
     int[] progressForId(String id){
+        if("same_template".equals(id)&&isMergedFunOnly())return null;
         if("daily".equals(id)){
             if(dailyCompleted())return new int[]{1,1};
             if(findDailyAskButton()!=null)return new int[]{0,1};
@@ -551,8 +632,11 @@ final class Ui {
         return id;
     }
 
-    private static boolean otherSection(Node n,String id){
+    private boolean otherSection(Node n,String id){
         String label=Rules.normalized(n.text+" "+n.desc);
+        if("fun".equals(id)&&isMergedFunOnly()&&label.contains("做同款")&&!Rules.hasStandaloneSameTemplateTitle(label)){
+            return false;
+        }
         return Rules.countTaskSections(label)>0&&!id.equals(sectionId(label));
     }
     private static boolean sameRow(Node a,Node b){
@@ -616,7 +700,8 @@ final class Ui {
     }
     boolean mallPage(){
         if(drawerOpen()||orderDetailPage())return false;
-        if(containsAny("全部商品","音频权益","社交权益","每天限兑换","每14天限兑换","每30天限兑换"))return true;
+        if(containsAny("全部商品","音频权益","社交权益","音乐权益","游戏权益","视频权益","话费权益",
+                "按热度推荐","只看可兑换","每天限兑换","每3天限兑换","每7天限兑换","每14天限兑换","每30天限兑换"))return true;
         if(welfareTasks())return false;
         return contains("我的积分")||contains("回到顶部")||(has("兑换商城")&&contains("限兑换"));
     }
@@ -726,7 +811,8 @@ final class Ui {
                 int gap=Math.abs(label.rect.centerY()-n.rect.centerY());
                 if(gap>Math.max(64,n.rect.height()*2))continue;
                 String t=Rules.normalized(label.text),d=Rules.normalized(label.desc);
-                if(t.equals("我的积分")||d.equals("我的积分")||t.equals("积分")||d.equals("积分")){
+                if(t.equals("我的积分")||d.equals("我的积分")||t.equals("我的积分：")||d.equals("我的积分：")
+                        ||t.equals("我的积分:")||d.equals("我的积分:")||t.equals("积分")||d.equals("积分")){
                     walletGap=Math.min(walletGap,gap);
                     boolean belowWallet=n.rect.top>=label.rect.top
                             &&n.rect.top-label.rect.bottom<=Math.max(48,n.rect.height())
@@ -770,6 +856,18 @@ final class Ui {
         return false;
     }
 
+    private int countRedeemActionNodes(Node container){
+        int count=0;
+        for(Node n:nodes){
+            if(!n.visibleBox()||!inside(n,container))continue;
+            String lbl=Rules.normalized(n.text.isEmpty()?n.desc:n.text);
+            if(!Rules.isRedeemAction(lbl)&&!Rules.isRedeemUnavailable(lbl))continue;
+            if(n.parent!=null&&lbl.equals(Rules.normalized(n.parent.text.isEmpty()?n.parent.desc:n.parent.text)))continue;
+            count++;
+        }
+        return count;
+    }
+
     MallCardMatch findMallCard(String itemName,int screenWidth,int screenHeight){
         MallCardMatch res=new MallCardMatch();
         String key=Rules.normalized(itemName);
@@ -783,7 +881,9 @@ final class Ui {
             if(!productLabel(t,key)&&!productLabel(d,key))continue;
             if(otherProduct(t,key)||otherProduct(d,key))continue;
             long size=(long)n.rect.width()*n.rect.height();
-            if(title==null||(exact&&!exactTitle)||(exact==exactTitle&&size<area)){
+            boolean img="android.widget.Image".equals(n.cls);
+            boolean titleImg=title!=null&&"android.widget.Image".equals(title.cls);
+            if(title==null||(exact&&!exactTitle)||(exact==exactTitle&&((!img&&titleImg)||(img==titleImg&&size<area)))){
                 title=n;exactTitle=exact;area=size;
             }
         }
@@ -791,22 +891,34 @@ final class Ui {
         res.found=true;
         Node card=title;
         while(card.parent!=null&&card.parent.rect.height()<=screenHeight*.38f&&
-                card.parent.rect.width()<=screenWidth*.75f&&!otherProduct(texts(card.parent),key))card=card.parent;
+                card.parent.rect.width()<=screenWidth*.96f&&!otherProduct(texts(card.parent),key)&&
+                countRedeemActionNodes(card.parent)<=1)card=card.parent;
         int best=Integer.MAX_VALUE;
         for(Node n:nodes){
             if(n==title||!n.onScreen(screenWidth,screenHeight)||promotional(n)||
                     n.rect.top<screenHeight*.18f||n.rect.bottom>screenHeight*.90f)continue;
             String label=Rules.normalized(n.text.isEmpty()?n.desc:n.text);
-            if(!label.equals("兑换")&&!Rules.isRedeemUnavailable(label))continue;
+            if(!Rules.isRedeemAction(label)&&!Rules.isRedeemUnavailable(label))continue;
             int dy=n.rect.centerY()-title.rect.centerY(),dx=Math.abs(n.rect.centerX()-title.rect.centerX());
             boolean same=inside(n,card);
             if(!same){
-                if(dy<0||dy>screenHeight*.20f||dx>screenWidth*.22f)continue;
+                boolean rightSameRow=n.rect.left>=title.rect.right-24
+                        &&Math.abs(dy)<=Math.max(80,Math.round(screenHeight*.05f))
+                        &&n.rect.left>screenWidth*.55f;
+                if(!rightSameRow&&(dy<0||dy>screenHeight*.20f||dx>screenWidth*.22f))continue;
                 boolean crossed=false;
                 for(Node between:nodes){
-                    if(!between.shown()||between==title||between.rect.top<title.rect.top||between.rect.top>n.rect.top)continue;
-                    if(Math.abs(between.rect.centerX()-n.rect.centerX())<screenWidth*.22f&&
-                            otherProduct(between.text+" "+between.desc,key)){crossed=true;break;}
+                    if(!between.shown()||between==title)continue;
+                    if(!otherProduct(between.text+" "+between.desc,key))continue;
+                    if(rightSameRow){
+                        if(Math.abs(between.rect.centerX()-n.rect.centerX())<screenWidth*.22f
+                                &&between.rect.top>=n.rect.top-screenHeight*.18f&&between.rect.top<=n.rect.bottom){
+                            crossed=true;break;
+                        }
+                    }else if(between.rect.top>=title.rect.top&&between.rect.top<=n.rect.top
+                            &&Math.abs(between.rect.centerX()-n.rect.centerX())<screenWidth*.22f){
+                        crossed=true;break;
+                    }
                 }
                 if(crossed)continue;
             }
@@ -822,7 +934,7 @@ final class Ui {
         for(Node n:nodes){
             if(!n.visible||!inside(n,container))continue;
             String t=Rules.normalized(n.text),d=Rules.normalized(n.desc);
-            if("兑换".equals(t)||"兑换".equals(d)||t.contains("全部商品")||d.contains("全部商品"))return true;
+            if(Rules.isRedeemAction(t)||Rules.isRedeemAction(d)||t.contains("全部商品")||d.contains("全部商品"))return true;
         }
         return false;
     }
@@ -834,6 +946,7 @@ final class Ui {
                 before.endsWith("积分余额")||before.endsWith("剩余积分")||before.endsWith("现有积分")||
                 before.endsWith("余额")||before.endsWith("剩余")||
                 before.endsWith("限兑换")||before.endsWith("限兑")||before.endsWith("每天限")||
+                before.endsWith("每3天限")||before.endsWith("每7天限")||
                 before.endsWith("每14天限")||before.endsWith("每30天限")||before.endsWith("已兑")||
                 before.endsWith("剩")||before.endsWith("满")||before.endsWith("立减")||before.endsWith("减");
     }
@@ -883,7 +996,7 @@ final class Ui {
                 for(Node sc:scopes)if(inside(n,sc)){inScope=true;break;}
                 if(!inScope)continue;
             }else if(confirm.parent==null?n.parent!=null:!inside(n,scope))return "outside_scope";
-            if(n.windowId!=confirm.windowId||"兑换".equals(t)||"兑换".equals(d)||
+            if(n.windowId!=confirm.windowId||Rules.isRedeemAction(t)||Rules.isRedeemAction(d)||
                     t.contains("全部商品")||d.contains("全部商品")||
                     (!scopedDrawer&&(t.contains("我的积分")||d.contains("我的积分")))||
                     t.contains("积分不足")||d.contains("积分不足")||

@@ -22,6 +22,7 @@ public class RulesTest {
         ok(Rules.normalized("点击 查看\u00a0趣味\u200b内容").equals("点击查看趣味内容"));
         ok(!Rules.sampleReady("案例演示 拍摄 请平行于纸面拍摄"));
         ok(Rules.sampleReady("案例演示图 用示例体验「拍单题」 拍摄"));
+        ok(Rules.sampleReady("案例演示图 用示例体验「作业批改」 拍摄"));
         ok(!Rules.sampleReady("用示例体验「拍整页」 拍摄"));
         ok(Rules.windowScore(4,true,false)<Rules.windowScore(1100000,false,false));
         ok(Rules.windowScore(300000,true,false)>Rules.windowScore(1100000,false,false));
@@ -47,7 +48,13 @@ public class RulesTest {
         ok(Rules.needsBinding("去绑定手机号"));
         ok(Rules.isRedeemUnavailable("紧急补货中"));
         ok(Rules.isRedeemUnavailable("已达上限"));
+        ok(Rules.isRedeemUnavailable("库存不足"));
+        ok(Rules.isRedeemUnavailable("积分不足"));
         ok(!Rules.isRedeemUnavailable("兑换"));
+        ok(!Rules.isRedeemUnavailable("去兑换"));
+        ok(Rules.isRedeemAction("兑换"));
+        ok(Rules.isRedeemAction("去兑换"));
+        ok(!Rules.isRedeemAction("立即兑换"));
         List<MallCatalog.Item> sorted=MallCatalog.sortedForRedeem(Arrays.asList("QQ超级会员3天卡","QQ超级会员1天卡","腾讯视频VIP月卡"));
         ok(sorted.size()==3&&sorted.get(0).cost==10000&&sorted.get(1).cost==30000&&sorted.get(2).cost==250000);
         ok(MallCatalog.search("喜马拉雅").size()==5);
@@ -91,6 +98,16 @@ public class RulesTest {
         ok(Rules.countTaskSections("趣问元宝得积分 点击查看趣味内容 (0/2)")==1);
         ok(Rules.countTaskSections("问元宝得积分 趣问元宝得积分")==2);
         ok(Rules.isSingleSectionClaimed("趣问元宝得积分 已领取"));
+        // 2.98.0 merged card & experience task checks
+        ok(Rules.countTaskSections("趣味内容得积分 已对话 (0/3) 萌萌大头... 做同款 供暖前... 去提问 换一换")==1);
+        ok(Rules.matchesTask("趣味内容得积分 已对话 (0/3) 萌萌大头... 做同款","fun"));
+        ok(!Rules.matchesTask("趣味内容得积分 已对话 (0/3) 萌萌大头... 做同款","same_template"));
+        ok(Rules.matchesTask("做同款模板得积分 (0/3)","same_template"));
+        ok(Rules.matchesTask("体验功能得积分 作业批改 去体验","experience"));
+        ok(Rules.countTaskSections("体验功能得积分 作业批改 去体验")==1);
+        ok(Rules.isSingleSectionClaimed("体验功能得积分 已完成"));
+        ok(Rules.isSingleSectionClaimed("体验功能得积分 已体验"));
+        ok(!Rules.isSingleSectionClaimed("使用写作能力生成结果，已完成 (0/3)"));
 
         // Resolution- & theme-independent RewardPattern checks (16:9, 19.5:9, 20:9; dark + light; negative canvases).
         for(int[] cfg:new int[][]{{720,1280,1},{1080,2340,0},{1080,2400,1}}){
