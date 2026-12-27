@@ -1,4 +1,5 @@
 import local.yuanbao.helper.Accounts;
+import local.yuanbao.helper.ImportPattern;
 import local.yuanbao.helper.MallCatalog;
 import local.yuanbao.helper.RewardPattern;
 import local.yuanbao.helper.Rules;
@@ -108,6 +109,63 @@ public class RulesTest {
         ok(Rules.isSingleSectionClaimed("体验功能得积分 已完成"));
         ok(Rules.isSingleSectionClaimed("体验功能得积分 已体验"));
         ok(!Rules.isSingleSectionClaimed("使用写作能力生成结果，已完成 (0/3)"));
+        ok(Rules.defaultSelected("daily")&&Rules.defaultSelected("same_template")&&!Rules.defaultSelected("experience"));
+        ok(Rules.shouldAutoShowFaq(60,0,false));
+        ok(!Rules.shouldAutoShowFaq(60,60,false));
+        ok(Rules.shouldAutoShowFaq(61,60,false));
+        ok(!Rules.shouldAutoShowFaq(61,60,true));
+
+        // mistake_record task checks
+        ok(Rules.matchesTask("使用错题本录题功能 增加新录题 (1/3)","mistake_record"));
+        ok(Rules.countTaskSections("使用错题本录题功能 增加新录题 (1/3)")==1);
+        ok(!Rules.matchesTask("错题本 暂无错题记录 去录题","mistake_record"));
+        ok(Rules.countTaskSections("错题本 暂无错题记录 去录题")==0);
+        ok(Rules.defaultSelected("mistake_record"));
+
+        // Resolution- & theme-independent ImportPattern checks (light + dark, empty list, disabled vs enabled pill).
+        for(int[] cfg:new int[][]{{720,1600,0},{1080,2400,1},{1280,2788,0}}){
+            final int sw=cfg[0],sh=cfg[1];
+            final boolean dark=cfg[2]==1;
+            final int bg=dark?0xFF141414:0xFFF7F7F7;
+            final int cardBg=dark?0xFF232323:0xFFFEFEFE;
+            final int ringCol=dark?0xFF707070:0xFFC6C6C6;
+            final int inkCol=dark?0xFFEDEDED:0xFF222222;
+            final int tabBottom=(int)(sh*0.12);
+            final int rcx=(int)(sw*0.070),rcy=(int)(sh*0.205),rad=Math.max(12,(int)(sw*0.026));
+            final int cardL=(int)(sw*0.16),cardR=(int)(sw*0.95),cardT=(int)(sh*0.18),cardB=(int)(sh*0.38);
+            final int pL=(int)(sw*0.56),pR=(int)(sw*0.955),pT=(int)(sh*0.915),pB=(int)(sh*0.975);
+            ImportPattern.Pixels emptyPage=(x,y)->bg;
+            ok(ImportPattern.detectFirstRadio(sw,sh,tabBottom,emptyPage)==null);
+            ok(ImportPattern.detectEnabledImportButton(sw,sh,emptyPage)==null);
+
+            ImportPattern.Pixels disabledPage=(x,y)->{
+                if(x>=pL&&x<=pR&&y>=pT&&y<=pB)return 0xFF9E9E9E;
+                if(x>=cardL&&x<=cardR&&y>=cardT&&y<=cardB){
+                    if(y>=rcy+Math.max(4,sh/200)&&y<=rcy+(int)(sh*0.11)&&x>=cardL+(int)(sw*0.06)&&x<=cardR-(int)(sw*0.06)&&(((y-rcy)/Math.max(8,sh/120))%2==0))return inkCol;
+                    return cardBg;
+                }
+                int dx=x-rcx,dy=y-rcy;
+                double dist=Math.sqrt(dx*dx+dy*dy);
+                if(dist>=rad-2.5&&dist<=rad+1.5)return ringCol;
+                return bg;
+            };
+            int[] radioHit=ImportPattern.detectFirstRadio(sw,sh,tabBottom,disabledPage);
+            ok(radioHit!=null&&Math.abs(radioHit[0]-rcx)<=6&&Math.abs(radioHit[1]-rcy)<=6);
+            ok(ImportPattern.detectEnabledImportButton(sw,sh,disabledPage)==null);
+
+            final int pillFill=dark?0xFFF0F0F0:0xFF0D0D0D;
+            final int pillText=dark?0xFF141414:0xFFFFFFFF;
+            ImportPattern.Pixels enabledPage=(x,y)->{
+                if(x>=pL&&x<=pR&&y>=pT&&y<=pB){
+                    if(x>=(pL+pR)/2-(int)(sw*0.05)&&x<=(pL+pR)/2+(int)(sw*0.05)
+                            &&y>=(pT+pB)/2-(int)(sh*0.008)&&y<=(pT+pB)/2+(int)(sh*0.008)&&((x+y)%5==0))return pillText;
+                    return pillFill;
+                }
+                return bg;
+            };
+            int[] btnHit=ImportPattern.detectEnabledImportButton(sw,sh,enabledPage);
+            ok(btnHit!=null&&Math.abs(btnHit[0]-(pL+pR)/2)<=8&&Math.abs(btnHit[1]-(pT+pB)/2)<=8);
+        }
 
         // Resolution- & theme-independent RewardPattern checks (16:9, 19.5:9, 20:9; dark + light; negative canvases).
         for(int[] cfg:new int[][]{{720,1280,1},{1080,2340,0},{1080,2400,1}}){

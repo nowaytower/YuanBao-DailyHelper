@@ -56,6 +56,8 @@ class Engine {
     boolean rewardVisible()throws Exception{return service.rewardVisible();}
     RewardPattern.Hit rewardHit(){return service==null?null:service.rewardHit();}
     void clearRewardCache(){service.clearRewardCache();}
+    int[] detectImportRadio(int topAnchorY)throws Exception{return service==null?null:service.detectImportRadio(topAnchorY);}
+    int[] detectImportConfirm()throws Exception{return service==null?null:service.detectImportConfirm();}
     void bringForward()throws Exception{service.bringYuanbaoForward();}
     String lastActivity(){return service.lastActivity;}
     void back()throws Exception{
@@ -119,6 +121,35 @@ class Engine {
                 overlayMutedUntil=Long.MIN_VALUE;
                 return false;
             }
+            // 通知权限/消息通知提示：只能点否定按钮或返回，绝不能去点“去开启”（会跳系统设置→回头再弹→死循环）。
+            if(!inRedeemFlow&&u.notificationPrompt()){
+                if(now()<overlayMutedUntil){
+                    overlayBlocked=true;
+                    return false;
+                }
+                if(++overlayStreak>3){
+                    overlayBlocked=true;
+                    overlayMutedUntil=now()+25_000;
+                    overlayStreak=0;
+                    log("通知权限提示多次关闭无响应，暂停处理 25 秒");
+                    return false;
+                }
+                overlayBlocked=false;
+                Ui.Node no=u.findNoticeDismissButton();
+                DisplayMetrics dm=metrics();
+                log("弹窗自愈：关闭通知权限提示（第 "+overlayStreak+" 次，点暂不开启/返回）");
+                try{
+                    if(no!=null&&Ui.safeCloseTarget(no,dm.widthPixels,dm.heightPixels)){
+                        if(overlayStreak==1)tapFresh(no,95);
+                        else if(!tapNative(no,true))tapFresh(no,110);
+                    }else pressBack();
+                }catch(Exception ignored){
+                    try{pressBack();}catch(Exception ignored2){}
+                }
+                clearRewardCache();
+                sleep(650);
+                return true;
+            }
             Ui.Node close=u.findRewardCloseButton(inRedeemFlow);
             boolean shot=close==null&&rewardVisible();
             if(close==null&&!shot&&!u.hasRewardPopupText(inRedeemFlow)){
@@ -170,6 +201,16 @@ class Engine {
         }finally{inDismissOverlays=false;}
     }
 
+    /** 当前前台若是系统设置/权限页（点了“去开启通知”后跳到的地方），按返回键即可回到元宝。 */
+    private boolean onSystemSettings(){
+        try{
+            String pkg=Ui.activePackage(service);
+            if(pkg==null||pkg.isEmpty())return false;
+            String low=pkg.toLowerCase();
+            return low.contains("settings")||low.contains("permissioncontroller");
+        }catch(Exception e){return false;}
+    }
+
     Ui waitPage(long timeout)throws Exception{
         long end=now()+timeout;
         do{
@@ -182,6 +223,12 @@ class Engine {
             if(u!=null){
                 if(!u.loading())return u;
             }else if(!awaitingExternalAuth){
+                if(onSystemSettings()){
+                    log("全局自愈：停留在系统设置/通知权限页，按返回键回元宝");
+                    pressBack();
+                    sleep(900);
+                    continue;
+                }
                 long now=now();
                 if(now-nullSince>=5000&&now-lastBringForwardMs>=5500){
                     lastBringForwardMs=now;
@@ -217,6 +264,12 @@ class Engine {
             }
             if(i==7)break;
             if(u==null){
+                if(onSystemSettings()){
+                    log("异常自救：停留在系统设置/权限页，按返回键回元宝");
+                    pressBack();
+                    sleep(900);
+                    continue;
+                }
                 bringForward();
                 lastBringForwardMs=now();
                 sleep(1800);
@@ -501,6 +554,10 @@ class Engine {
                 log("页面恢复：退出拍题/P图子页");
                 pressBack();continue;
             }
+            if(!drawerNow&&!u.chatReady()&&(u.mistakeBookPage()||u.learningImportPage())){
+                log("页面恢复：退出错题本/学习记录导入页，返回福利中心");
+                pressBack();continue;
+            }
             if(u.contains("新版本")&&u.contains("立即更新")){
                 log("弹窗自愈：关闭版本更新提示");
                 pressBack();continue;
@@ -610,7 +667,7 @@ class Engine {
         boolean sawMergedFun=false,sawStandaloneSameTemplate=false;
         int steps=0;
         String stopReason="max_steps";
-        for(int step=0;step<=5;step++){
+        for(int step=0;step<=13;step++){
             steps=step+1;
             Ui u=waitPage(5000);
             requireUnblocked();
@@ -631,7 +688,7 @@ class Engine {
                 stopReason="bottom";
                 break;
             }
-            if(step==5){
+            if(step==13){
                 // Only treat missing cards as incomplete scan if the page was still moving.
                 if(tracker.unchanged==0){
                     stopReason="incomplete";
@@ -644,7 +701,7 @@ class Engine {
         }
         if(map.size()==Rules.IDS.length
                 &&!map.get("writing").present&&!map.get("photo_question").present&&!map.get("photo_edit").present){
-            for(int extraStep=0;extraStep<2;extraStep++){
+            for(int extraStep=0;extraStep<4;extraStep++){
                 sleep(850);
                 swipeUpAlternate();
                 steps++;
@@ -677,7 +734,7 @@ class Engine {
             if(p!=null)return p;
             scrollWelfareToTop();
             ScrollTracker tracker=new ScrollTracker();
-            for(int s=0;s<=5;s++){
+            for(int s=0;s<=10;s++){
                 u=waitPage(4000);
                 if(u==null)break;
                 p=u.progressForId(id);
@@ -934,7 +991,7 @@ class Engine {
             check();
             String id=Rules.IDS[index];
             String name=Rules.NAMES[index];
-            if(!State.prefs(context).getBoolean("selected_"+id,true))continue;
+            if(!State.prefs(context).getBoolean("selected_"+id,Rules.defaultSelected(id)))continue;
 
             TaskInfo info=scanned.get(id);
             if((info==null||!info.present)&&!checkOnly&&ranAnyTask&&!rescannedMissing&&isBottomCoreTask(id)){
@@ -1197,8 +1254,9 @@ class Engine {
                 else if("experience".equals(id))experience();
                 else if("writing".equals(id))writing(0);
                 else if("photo_question".equals(id))photo();
+                else if("mistake_record".equals(id))mistakeRecord();
                 else edit(0);
-                waitChat(turn);
+                if(!"mistake_record".equals(id))waitChat(turn);
                 int[] verified=null;
                 boolean expGone=false;
                 for(int verify=0;verify<3;verify++){
@@ -1249,9 +1307,10 @@ class Engine {
             else if("experience".equals(id))experience();
             else if("writing".equals(id))writing(p[0]);
             else if("photo_question".equals(id))photo();
+            else if("mistake_record".equals(id))mistakeRecord();
             else edit(p[0]);
 
-            waitChat(turn);
+            if(!"mistake_record".equals(id))waitChat(turn);
 
             int[] next=null;
             for(int verify=0;verify<3;verify++){
@@ -1307,16 +1366,42 @@ class Engine {
                         candidates.add(n);
                     }
                 }
-                if(candidates.isEmpty()&&u.contains("试试大家都在玩的模版")){
-                    Ui.Node block=u.section("试试大家都在玩的模版");
+                boolean anchorVisible=false;
+                int anchorBottom=0;
+                for(Ui.Node n:u.nodes){
+                    if(!n.shown())continue;
+                    String nt=Rules.normalized(n.text+" "+n.desc);
+                    if(Rules.hasStandaloneSameTemplateTitle(nt)){
+                        anchorVisible=true;
+                        anchorBottom=Math.max(anchorBottom,n.rect.bottom);
+                    }
+                }
+                if(candidates.isEmpty()&&anchorVisible){
+                    int tol=Math.round(12*dm.density);
                     int rightSafe=dm.widthPixels-Math.round(12*dm.density);
+                    int lowerBound=dm.heightPixels-Math.round(16*dm.density);
                     for(Ui.Node n:u.nodes){
-                        if(n.shown()&&!Ui.promotional(n)&&Ui.inside(n,block)&&(n.clickable||"android.widget.Button".equals(n.cls))
-                            &&n.rect.width()>Math.round(60*dm.density)&&n.rect.height()>Math.round(90*dm.density)
-                            &&n.rect.centerX()>0&&n.rect.centerX()<rightSafe
-                            &&n.rect.bottom<dm.heightPixels-Math.round(16*dm.density)){
-                            candidates.add(n);
+                        if(!n.shown()||n.rect.top<=anchorBottom)continue;
+                        String nt=Rules.normalized(n.text+" "+n.desc);
+                        if(nt.contains("趣问元宝")||nt.contains("点击查看趣味内容")||nt.contains("趣味内容得积分")
+                                ||nt.contains("体验功能得积分")||nt.contains("探索更多任务")||nt.contains("当日凌晨0点更新任务")
+                                ||nt.contains("使用写作能力")||nt.contains("使用拍题能力")||nt.contains("使用P图能力")
+                                ||nt.contains("邀2名新用户")){
+                            lowerBound=Math.min(lowerBound,n.rect.top+Math.round(8*dm.density));
                         }
+                    }
+                    for(Ui.Node n:u.nodes){
+                        if(!n.shown()||Ui.promotional(n))continue;
+                        if(!(n.clickable||"android.widget.Button".equals(n.cls)))continue;
+                        if(n.rect.top<anchorBottom-tol||n.rect.bottom>lowerBound)continue;
+                        if(n.rect.width()<=Math.round(60*dm.density)||n.rect.height()<=Math.round(90*dm.density))continue;
+                        if(n.rect.centerX()<=0||n.rect.centerX()>=rightSafe)continue;
+                        String nt=Rules.normalized(n.text+" "+n.desc);
+                        if(nt.contains("得积分")||nt.equals("已领取")||nt.equals("已完成")
+                                ||nt.equals("换一波")||nt.equals("换一换")||nt.equals("去参加")
+                                ||nt.equals("去邀请")||nt.equals("去提问")||nt.equals("去体验")
+                                ||nt.equals("功能讲解"))continue;
+                        candidates.add(n);
                     }
                 }
                 Collections.sort(candidates,(a,b)->Integer.compare(a.rect.left,b.rect.left));
@@ -1338,6 +1423,12 @@ class Engine {
                     // Visible cards are all ignored or already tried; swipe carousel left to reveal more.
                     log("同款模版：当前卡片均已忽略，横向左滑换下一批模版");
                     gesture(dm.widthPixels*0.84f,rowCenterY,dm.widthPixels*0.16f,rowCenterY,420);
+                    sleep(800);
+                    continue;
+                }
+                if(anchorVisible&&Rules.cardsBelowHeading(anchorBottom,dm.heightPixels)&&moves++<4){
+                    log("同款模版：标题靠近底部，向上滚动显示卡片");
+                    gesture(dm.widthPixels*.5f,dm.heightPixels*.85f,dm.widthPixels*.5f,dm.heightPixels*.53f,450);
                     sleep(800);
                     continue;
                 }
@@ -1508,8 +1599,13 @@ class Engine {
     void tapWelfareAction(String label,int scroll)throws Exception{
         DisplayMetrics dm=metrics();
         Ui.Node btn=welfareAction(label,scroll);
-        if(btn.rect.bottom>dm.heightPixels*.90f){
+        if(!btn.onScreen(dm.widthPixels,dm.heightPixels)||btn.rect.bottom>dm.heightPixels*.90f){
             swipeUp();
+            Ui afterScroll=waitPage(3000);
+            btn=afterScroll==null?null:afterScroll.either(label);
+            if(btn==null||Ui.promotional(btn))throw new IllegalStateException("滚动后任务入口消失："+label);
+        }else if(btn.rect.top<dm.heightPixels*.08f){
+            swipeDown();
             Ui afterScroll=waitPage(3000);
             btn=afterScroll==null?null:afterScroll.either(label);
             if(btn==null||Ui.promotional(btn))throw new IllegalStateException("滚动后任务入口消失："+label);
@@ -1630,7 +1726,7 @@ class Engine {
         for(int pass=0;pass<2&&btn==null;pass++){
             if(pass==1)scrollWelfareToTop();
             ScrollTracker tracker=new ScrollTracker();
-            for(int i=0;i<=6;i++){
+            for(int i=0;i<=10;i++){
                 Ui page=waitPage(4000);
                 if(page==null||(!page.welfare()&&!page.hasAnyTaskMarker()))break;
                 btn=page.findExperienceButton(dm.widthPixels,dm.heightPixels);
@@ -1718,6 +1814,168 @@ class Engine {
             sleep(350);
         }
         throw new IllegalStateException("体验功能：未进入可识别的功能页（"+(last!=null?last.describe():"无页面")+"）");
+    }
+
+    private Ui.Node findSettledNode(String[] labels,long timeoutMs)throws Exception{
+        DisplayMetrics dm=metrics();
+        int margin=Math.round(12*dm.density);
+        long end=now()+timeoutMs;
+        Ui.Node prev=null;
+        while(now()<end){
+            Ui cur=waitPage(2000);
+            if(cur!=null&&!cur.welfare()){
+                Ui.Node cand=null;
+                for(String lbl:labels){
+                    cand=cur.either(lbl);
+                    if(cand==null)cand=cur.findContains(lbl);
+                    if(cand!=null)break;
+                }
+                if(cand!=null&&cand.onScreen(dm.widthPixels,dm.heightPixels)
+                        &&cand.rect.top>=margin&&cand.rect.bottom<=dm.heightPixels-margin){
+                    if(prev!=null&&Math.abs(cand.rect.top-prev.rect.top)<=6
+                            &&Math.abs(cand.rect.left-prev.rect.left)<=6){
+                        return cand;
+                    }
+                    prev=cand;
+                    sleep(280);
+                    continue;
+                }
+                prev=null;
+            }
+            sleep(300);
+        }
+        return null;
+    }
+
+    void mistakeRecord()throws Exception{
+        log("错题录题：点击去录题入口");
+        tapWelfareAction("去录题",6);
+        long landEnd=now()+8000;
+        Ui page=null;
+        boolean landed=false;
+        while(now()<landEnd){
+            page=waitPage(2000);
+            if(page!=null&&!page.welfare()){
+                if(page.learningImportPage()||lastActivity().endsWith("LearningRecordImportActivity")
+                        ||page.either("从学习记录导入")!=null||page.either("选择已搜过的题目")!=null
+                        ||page.mistakeBookPage()||page.either("录题")!=null||page.either("去录题")!=null){
+                    landed=true;break;
+                }
+            }
+            sleep(350);
+        }
+        if(!landed||page==null)throw new IllegalStateException("未进入错题本页面");
+
+        // On populated or empty mistake book, tap 录题/去录题 to open the import method sheet (retry once for guide tooltips).
+        for(int attempt=0;attempt<2;attempt++){
+            if(page.learningImportPage()||lastActivity().endsWith("LearningRecordImportActivity"))break;
+            if(!page.welfare()&&(page.either("从学习记录导入")!=null||page.either("选择已搜过的题目")!=null))break;
+            Ui.Node recBtn=findSettledNode(new String[]{"录题","去录题"},4000);
+            Ui fresh=read();
+            if(fresh!=null){
+                page=fresh;
+                if(fresh.learningImportPage()||lastActivity().endsWith("LearningRecordImportActivity"))break;
+                if(!fresh.welfare()&&(fresh.either("从学习记录导入")!=null||fresh.either("选择已搜过的题目")!=null))break;
+            }
+            if(recBtn==null)break;
+            log("错题录题：已进入错题本，点击「"+recBtn.brief()+"」");
+            tap(recBtn);
+            long sheetEnd=now()+4500;
+            while(now()<sheetEnd){
+                Ui cur=waitPage(2000);
+                if(cur!=null&&!cur.welfare()){
+                    page=cur;
+                    if(cur.learningImportPage()||lastActivity().endsWith("LearningRecordImportActivity")
+                            ||cur.either("从学习记录导入")!=null||cur.either("选择已搜过的题目")!=null)break;
+                }
+                sleep(350);
+            }
+        }
+
+        if(!page.learningImportPage()&&!lastActivity().endsWith("LearningRecordImportActivity")){
+            Ui.Node fromHistory=findSettledNode(new String[]{"从学习记录导入","选择已搜过的题目"},5000);
+            if(fromHistory==null){
+                Ui cur=read();
+                if(cur==null||(!cur.learningImportPage()&&!lastActivity().endsWith("LearningRecordImportActivity"))){
+                    throw new IllegalStateException("未找到稳定可见的「从学习记录导入」入口");
+                }
+            }else{
+                log("错题录题：点击「"+fromHistory.brief()+"」");
+                tap(fromHistory);
+            }
+        }
+
+        long importEnd=now()+8000;
+        boolean onImport=false;
+        while(now()<importEnd){
+            Ui cur=waitPage(2000);
+            if(cur!=null&&(cur.learningImportPage()||lastActivity().endsWith("LearningRecordImportActivity"))){
+                onImport=true;break;
+            }
+            sleep(350);
+        }
+        if(!onImport)throw new IllegalStateException("未进入从学习记录导入页");
+        sleep(1500);
+
+        Ui importPage=waitPage(4000);
+        if(importPage==null)throw new IllegalStateException("学习记录导入页读取失败");
+        DisplayMetrics dm=metrics();
+        Ui.Node tab=importPage.either("拍题答疑");
+        int tabBottom=tab!=null?tab.rect.bottom:Math.round(dm.heightPixels*0.14f);
+        log("错题录题：已进入学习记录导入页（节点="+importPage.nodes.size()+"，"+importPage.describe()+"）");
+
+        // Priority 1: Pure accessibility element selection & confirmation.
+        Ui.Node sel=importPage.findImportSelectable(tabBottom,dm.heightPixels);
+        if(sel!=null){
+            log("错题录题：优先通过无障碍元素勾选第 1 条记录（"+sel.brief()+"）");
+            tap(sel);
+            sleep(700);
+            Ui afterSel=waitPage(3000);
+            Ui.Node imp=afterSel==null?null:afterSel.findImportAction(dm.heightPixels);
+            if(imp!=null){
+                tap(imp);
+                log("错题录题：已通过无障碍元素点击导入");
+                long waitDone=now()+4500;
+                while(now()<waitDone){
+                    sleep(500);
+                    Ui cur=read();
+                    if(cur==null||!cur.learningImportPage())break;
+                    Ui.Node curImp=cur.findImportAction(dm.heightPixels);
+                    if(curImp!=null&&"导入".equals(Rules.normalized(curImp.text+curImp.desc)))break;
+                }
+                return;
+            }
+        }
+
+        // Priority 2: Dynamic visual element detection (zero hardcoded coordinates) when Compose list omits semantics.
+        log("错题录题：导入页列表未暴露无障碍子节点，启用动态视觉元素检测");
+        int[] radio=detectImportRadio(tabBottom);
+        if(radio==null){
+            sleep(1200);
+            radio=detectImportRadio(tabBottom);
+        }
+        if(radio==null)throw new IllegalStateException("未检测到可导入的学习记录（请先完成拍题任务）");
+        log("错题录题：检测到第 1 条记录选框["+radio[0]+","+radio[1]+"]，点击勾选");
+        if(!gesture(radio[0],radio[1],radio[0],radio[1],70))
+            throw new IllegalStateException("勾选学习记录手势未完成");
+        sleep(850);
+        int[] confirm=detectImportConfirm();
+        if(confirm==null){
+            sleep(600);
+            confirm=detectImportConfirm();
+        }
+        if(confirm==null)throw new IllegalStateException("勾选后未检测到亮起的导入按钮");
+        log("错题录题：检测到高亮导入按钮["+confirm[0]+","+confirm[1]+"]，点击导入");
+        if(!gesture(confirm[0],confirm[1],confirm[0],confirm[1],75))
+            throw new IllegalStateException("点击导入手势未完成");
+        sleep(1800);
+        long waitEnd=now()+3500;
+        while(now()<waitEnd){
+            Ui cur=read();
+            if(cur==null||!cur.learningImportPage()||detectImportConfirm()==null)break;
+            sleep(700);
+        }
+        sleep(500);
     }
 
     void edit(int done)throws Exception{

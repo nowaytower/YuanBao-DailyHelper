@@ -203,6 +203,16 @@ public class UiTest {
         row(promo,null,"活动可获3000积分",400);
         Ui.Node close=row(promo,null,"关闭",500);
         ok(!promo.hasRewardPopupText()&&promo.findRewardCloseButton()==null);
+        Ui notice=new Ui();
+        row(notice,null,"开启通知权限，及时收到任务提醒",400);
+        Ui.Node later=row(notice,null,"暂不开启",600);later.clickable=true;
+        Ui.Node turnOn=row(notice,null,"去开启",600);turnOn.clickable=true;
+        ok(notice.notificationPrompt());
+        Ui.Node nd=notice.findNoticeDismissButton();
+        ok(nd!=null&&"暂不开启".equals(Rules.normalized(nd.text)));
+        Ui gain=new Ui();
+        row(gain,null,"获得 20 积分",400);
+        ok(gain.hasRewardPopupText());
         row(promo,null,"恭喜获得 1500积分",600);
         close.desc="立即参与";
         ok(promo.findRewardCloseButton()==null);
@@ -1084,6 +1094,49 @@ public class UiTest {
         row(expDone,null,"已完成",400).rect=new Rect(950,400,1150,470);
         int[] expP=expDone.progressForId("experience");
         ok(expP!=null&&expP[0]==1&&expP[1]==1);
+
+        // mistake_record welfare card vs empty mistake book vs learning-record import page.
+        Ui recWelfare=new Ui();
+        Ui.Node recCard=row(recWelfare,null,"",2300);
+        row(recWelfare,recCard,"使用错题本录题功能",2310).rect=new Rect(280,2310,721,2467);
+        row(recWelfare,recCard,"增加新录题 (2/3)",2478).rect=new Rect(280,2478,910,2534);
+        Ui.Node recBtn=row(recWelfare,recCard,"去录题",2369);recBtn.rect=new Rect(934,2369,1169,2478);recBtn.clickable=true;
+        ok(recWelfare.welfare());
+        ok(recWelfare.hasTaskMarker("mistake_record"));
+        int[] recP=recWelfare.progressForId("mistake_record");
+        ok(recP!=null&&recP[0]==2&&recP[1]==3);
+
+        Ui recDone=new Ui();
+        row(recDone,null,"使用错题本录题功能",400).rect=new Rect(280,400,721,470);
+        row(recDone,null,"已完成",400).rect=new Rect(934,400,1169,470);
+        int[] recDoneP=recDone.progressForId("mistake_record");
+        ok(recDoneP!=null&&recDoneP[0]==1&&recDoneP[1]==1);
+
+        Ui emptyBook=new Ui();
+        row(emptyBook,null,"错题本",209).rect=new Rect(546,209,735,292);
+        row(emptyBook,null,"暂无错题记录",1000).rect=new Rect(175,618,1106,1913);
+        row(emptyBook,null,"去录题",2099).rect=new Rect(556,2099,724,2176);
+        ok(!emptyBook.welfare());
+        ok(!emptyBook.hasTaskMarker("mistake_record"));
+        ok(emptyBook.mistakeBookPage());
+
+        Ui impHidden=new Ui();
+        row(impHidden,null,"拍题答疑",166).rect=new Rect(374,166,598,334);
+        row(impHidden,null,"作业批改",166).rect=new Rect(682,166,906,334);
+        ok(!impHidden.welfare());
+        ok(impHidden.learningImportPage());
+        ok(impHidden.findImportSelectable(334,2788)==null);
+        ok(impHidden.findImportAction(2788)==null);
+
+        Ui impNodes=new Ui();
+        row(impNodes,null,"拍题答疑",166).rect=new Rect(374,166,598,334);
+        row(impNodes,null,"作业批改",166).rect=new Rect(682,166,906,334);
+        Ui.Node sel1=add(impNodes,"","Unchecked","android.view.View",531);sel1.rect=new Rect(56,531,125,600);
+        Ui.Node sel2=add(impNodes,"","Unchecked","android.view.View",1205);sel2.rect=new Rect(56,1205,125,1274);
+        Ui.Node impBtn1=row(impNodes,null,"导入",2600);impBtn1.rect=new Rect(860,2570,1220,2730);impBtn1.clickable=true;
+        Ui.Node impBtn2=row(impNodes,null,"导入（1）",2600);impBtn2.rect=new Rect(716,2570,1220,2730);impBtn2.clickable=true;
+        ok(impNodes.findImportSelectable(334,2788)==sel1);
+        ok(impNodes.findImportAction(2788)==impBtn2);
 
         // Old 2.98.0 layout (MuMu 0) must still detect both same_template and fun separately.
         Ui old298=new Ui();

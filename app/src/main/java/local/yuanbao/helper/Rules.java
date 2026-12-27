@@ -55,8 +55,16 @@ public final class Rules {
         return s.contains("补货中")||s.contains("已兑完")||s.contains("已达上限")||s.contains("已抢光")||s.contains("明日再来")||s.contains("已兑换")||s.contains("库存不足")||s.contains("积分不足");
     }
 
-    public static final String[] IDS={"daily","same_template","fun","experience","writing","photo_question","photo_edit"};
-    public static final String[] NAMES={"每日提问","同款模版","趣味问答","体验功能","写作主题","拍题案例","P图模板"};
+    public static final String[] IDS={"daily","same_template","fun","experience","writing","photo_question","photo_edit","mistake_record"};
+    public static final String[] NAMES={"每日提问","同款模版","趣味问答","体验功能","写作主题","拍题案例","P图模板","错题录题"};
+
+    public static boolean defaultSelected(String id){
+        return !"experience".equals(id);
+    }
+
+    public static boolean shouldAutoShowFaq(int currentVersion,int seenVersion,boolean neverAuto){
+        return !neverAuto&&currentVersion>0&&currentVersion>seenVersion;
+    }
 
     public static boolean isMergedFunTitle(String norm){
         return norm!=null&&norm.contains("趣味内容得积分");
@@ -75,6 +83,7 @@ public final class Rules {
         if("writing".equals(id))return new String[]{"使用写作能力生成结果","使用写作能力","去写作"};
         if("photo_question".equals(id))return new String[]{"拍摄题目生成结果","使用拍题能力","去拍题"};
         if("photo_edit".equals(id))return new String[]{"使用P图能力生成结果","使用P图能力","去P图"};
+        if("mistake_record".equals(id))return new String[]{"使用错题本录题功能","增加新录题"};
         return new String[0];
     }
 

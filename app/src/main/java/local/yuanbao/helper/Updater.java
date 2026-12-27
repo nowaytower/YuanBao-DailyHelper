@@ -12,7 +12,7 @@ import org.json.JSONObject;
 
 /** Lightweight GitHub Releases updater with background check and domestic mirror fallback. */
 public final class Updater {
-    public static final String REPO = "Karos44/YuanBao-DailyHelper";
+    public static final String REPO = "nowaytower/YuanBao-DailyHelper";
     public static final String API_URL = "https://api.github.com/repos/" + REPO + "/releases/latest";
     public static final String RELEASES_PAGE = "https://github.com/" + REPO + "/releases";
     public static final class ReleaseInfo {

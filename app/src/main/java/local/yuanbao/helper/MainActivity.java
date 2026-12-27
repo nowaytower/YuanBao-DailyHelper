@@ -96,6 +96,7 @@ public class MainActivity extends Activity {
     private TextView detailLogTv;
     private ScrollView detailLogScroll;
 
+    private Dialog faqDialog;
     private final Runnable refresh=new Runnable(){@Override public void run(){update();handler.postDelayed(this,1000);}};
 
     private int dp(float v){return AeroUi.dpi(this,v);}
@@ -191,6 +192,7 @@ public class MainActivity extends Activity {
         switchTab(TAB_HOME);
         update();
         if(getIntent().getBooleanExtra("show_result",false))handler.post(this::showReport);
+        handler.postDelayed(this::maybeShowAutoFaq,450);
         handler.postDelayed(()->checkForUpdates(true),1500);
     }
 
@@ -233,7 +235,7 @@ public class MainActivity extends Activity {
         faqBubble.setGravity(Gravity.CENTER);
         faqBubble.setBackground(new AeroUi.GlassDrawable(dp(24),false).setDense(true));
         faqBubble.setContentDescription("常见问题");
-        faqBubble.setOnClickListener(v->showFaqDialog());
+        faqBubble.setOnClickListener(v->showFaqDialog(false));
         bottomNavWrap.addView(faqBubble,new LinearLayout.LayoutParams(dp(48),dp(48)));
     }
 
@@ -1611,7 +1613,7 @@ public class MainActivity extends Activity {
 
     private void toggleSkill(String id){
         if(TaskService.current!=null&&TaskService.current.running)return;
-        boolean cur=State.prefs(this).getBoolean("selected_"+id,true);
+        boolean cur=State.prefs(this).getBoolean("selected_"+id,Rules.defaultSelected(id));
         State.prefs(this).edit().putBoolean("selected_"+id,!cur).apply();
         update();
     }
@@ -1809,13 +1811,43 @@ public class MainActivity extends Activity {
         holder[0].show();
     }
 
-    private void showFaqDialog(){
+    private int currentVersionCode(){
+        try{
+            android.content.pm.PackageInfo pi=getPackageManager().getPackageInfo(getPackageName(),0);
+            return Build.VERSION.SDK_INT>=28?(int)pi.getLongVersionCode():pi.versionCode;
+        }catch(Exception ignored){return 0;}
+    }
+
+    private void maybeShowAutoFaq(){
+        if(isFinishing()||isDestroyed())return;
+        if(TaskService.current!=null&&TaskService.current.running)return;
+        if(getIntent()!=null&&getIntent().getBooleanExtra("launch_target",false))return;
+        if(State.prefs(this).getBoolean("report_pending",false))return;
+        if((reportDialog!=null&&reportDialog.isShowing())
+                ||(bindDialog!=null&&bindDialog.isShowing())
+                ||(updateDialog!=null&&updateDialog.isShowing())
+                ||(faqDialog!=null&&faqDialog.isShowing()))return;
+        int curVer=currentVersionCode();
+        int seenVer=State.prefs(this).getInt("faq_seen_ver",0);
+        boolean neverAuto=State.prefs(this).getBoolean("faq_never_auto",false);
+        if(!Rules.shouldAutoShowFaq(curVer,seenVer,neverAuto))return;
+        showFaqDialog(true);
+    }
+
+    private void showFaqDialog(boolean autoPrompt){
+        if(faqDialog!=null&&faqDialog.isShowing())faqDialog.dismiss();
         ScrollView sv=new ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
         LinearLayout list=new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
 
         String[][] items={
+            {"Q：元宝应该保持什么版本？测试版能用吗？",
+             "A：建议将腾讯元宝保持在与手机应用商店正式版同步的版本。本助手主要基于元宝正式版开发与维护，测试版和灰测新界面变动频繁、不够稳定，可能会出现识别或点击异常。"},
+            {"Q：「体验功能」任务失败或卡住怎么办？",
+             "A：目前「体验功能」每日轮换的功能类型很多、界面按钮不固定，作者只有一个灰测账号，无法一次性测完所有体验功能，因此目前仍存在不少适配问题。新版已默认关闭该项；如果手动开启后遇到异常，建议先关闭「体验功能」选项，等待后续更新适配。"},
+            {"Q：为什么每天重新打开后，无障碍服务会自动关闭？",
+             "A：部分机型在后台长时间休眠或跨天后会被系统回收无障碍服务，这是一个已知问题，将在后续版本重点排查修复。目前遇到自动关闭时，请先点主页最下方「系统权限」重新开启后再运行。"},
             {"Q：跳转设置后，找不到「无障碍」在哪 / 开关是灰色的？",
              "A：不同品牌手机对「无障碍」的叫法不一样（例如有的叫「辅助功能」「便捷辅助」「快捷与辅助」），本应用通常在里面的「已下载的应用 / 已安装的服务」里。如果遇到提示「受限制的设置」导致开关发灰，请到桌面长按本应用图标 → 应用信息 → 右上角三个点（或页面最底部）→ 开启「允许受限制的设置」后再回来开启。具体路径建议搜索一下自己手机型号的无障碍开启方法。"},
             {"Q：定时任务没触发，或者运行时被后台杀掉？",
@@ -1842,16 +1874,37 @@ public class MainActivity extends Activity {
 
         LinearLayout wrap=new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        int maxH=Math.round(getResources().getDisplayMetrics().heightPixels*0.52f);
+        int maxH=Math.round(getResources().getDisplayMetrics().heightPixels*(autoPrompt?0.50f:0.54f));
         wrap.addView(sv,new LinearLayout.LayoutParams(-1,maxH));
 
         LinearLayout footer=new LinearLayout(this);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        if(autoPrompt){
+            State.prefs(this).edit().putInt("faq_seen_ver",currentVersionCode()).apply();
+            LinearLayout checkRow=new LinearLayout(this);
+            checkRow.setOrientation(LinearLayout.HORIZONTAL);
+            checkRow.setGravity(Gravity.CENTER_VERTICAL);
+            checkRow.setPadding(dp(2),dp(0),dp(2),dp(10));
+            AeroUi.CheckBadge cb=new AeroUi.CheckBadge(this);
+            cb.setChecked(false);
+            checkRow.addView(cb,new LinearLayout.LayoutParams(dp(20),dp(20)));
+            checkRow.addView(hSpace(8));
+            TextView tip=tv("以后不再自动提醒",13f,SUB,cnFont,false);
+            checkRow.addView(tip,new LinearLayout.LayoutParams(-2,-2));
+            boolean[] never={false};
+            checkRow.setOnClickListener(v->{
+                never[0]=!never[0];
+                cb.setChecked(never[0]);
+                State.prefs(this).edit().putBoolean("faq_never_auto",never[0]).apply();
+            });
+            footer.addView(checkRow,new LinearLayout.LayoutParams(-1,-2));
+        }
         AeroUi.GelButton closeBtn=new AeroUi.GelButton(this,"我知道了",AeroUi.GelButton.STYLE_EMERALD,cnFont).setTextSp(14.5f);
         footer.addView(closeBtn,new LinearLayout.LayoutParams(-1,dp(42)));
 
-        Dialog d=buildAeroDialog("常见问题（持续更新）","Q&A",wrap,footer);
-        closeBtn.setOnClickListener(v->d.dismiss());
-        d.show();
+        faqDialog=buildAeroDialog("常见问题（持续更新）","Q&A",wrap,footer);
+        closeBtn.setOnClickListener(v->faqDialog.dismiss());
+        faqDialog.show();
     }
 
     private View healthRow(String name,String desc,boolean ok){
@@ -1900,7 +1953,7 @@ public class MainActivity extends Activity {
         int[] dotStates=new int[Rules.IDS.length];
         for(int i=0;i<Rules.IDS.length;i++){
             String id=Rules.IDS[i];
-            boolean sel=State.prefs(this).getBoolean("selected_"+id,true);
+            boolean sel=State.prefs(this).getBoolean("selected_"+id,Rules.defaultSelected(id));
             if(badges[i]!=null)badges[i].setChecked(sel);
             if(cardBgs[i]!=null)cardBgs[i].setDimmed(!sel);
 

@@ -196,7 +196,7 @@ public final class Accounts {
                     ed.putString("task_" + providerId + "_" + taskId, v);
                     hasToday = true;
                 }
-                if (!prefs.getBoolean("selected_" + taskId, true)) continue;
+                if (!prefs.getBoolean("selected_" + taskId, Rules.defaultSelected(taskId))) continue;
                 if (current && State.taskDetail(v).startsWith("今日无此任务")) continue;
                 total++;
                 if (current && State.isTaskCompletedValue(v)) done++;

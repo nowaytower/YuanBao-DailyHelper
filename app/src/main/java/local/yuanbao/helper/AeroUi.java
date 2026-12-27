@@ -770,7 +770,8 @@ final class AeroUi {
             float w=getWidth(),h=getHeight();
             if(w<=0||h<=0)return;
             float r=dp(getContext(),4.2f);
-            float gap=dp(getContext(),8.5f);
+            float maxGap=states.length>1?(w-(r*2f*states.length)-dp(getContext(),3f))/(states.length-1):0f;
+            float gap=Math.max(dp(getContext(),3f),Math.min(dp(getContext(),8.5f),maxGap));
             float cy=h*0.5f;
             float x=r+dp(getContext(),1.5f);
             for(int st:states){

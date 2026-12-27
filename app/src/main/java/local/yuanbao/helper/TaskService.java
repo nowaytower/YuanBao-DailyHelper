@@ -71,7 +71,7 @@ public class TaskService extends AccessibilityService {
 
     synchronized void startTasks(boolean checkOnly,boolean automatic){
         if(running){State.log(this,"已有任务运行中");return;}
-        boolean any=false;for(String id:Rules.IDS)if(State.prefs(this).getBoolean("selected_"+id,true))any=true;
+        boolean any=false;for(String id:Rules.IDS)if(State.prefs(this).getBoolean("selected_"+id,Rules.defaultSelected(id)))any=true;
         if(!any){State.log(this,"请至少勾选一项任务");State.publishReport(this,"任务未启动","请至少勾选一项任务。");return;}
         if(!State.unlocked(this)){
             if(automatic)State.prefs(this).edit().putString("pending",State.day()).putBoolean("pending_check",checkOnly).apply();
@@ -341,6 +341,48 @@ public class TaskService extends AccessibilityService {
     }
     void clearRewardCache(){rewardInvalidated=true;lastRewardHit=null;}
     RewardPattern.Hit rewardHit(){return lastRewardHit;}
+    private int[] sampleImportPixels(boolean radioMode,int topAnchorY)throws Exception{
+        if(Build.VERSION.SDK_INT<30)return null;
+        long remaining=REWARD_INTERVAL_MS-(SystemClock.uptimeMillis()-lastRewardShot);
+        if(remaining>0)Thread.sleep(remaining);
+        if(cancelled)throw new IllegalStateException("已停止运行");
+        lastRewardShot=SystemClock.uptimeMillis();
+        CountDownLatch done=new CountDownLatch(1);
+        int[][] out={null};
+        onMain(()->{takeScreenshot(0,getMainExecutor(),new TakeScreenshotCallback(){
+            @Override public void onSuccess(ScreenshotResult result){
+                Bitmap hardware=null,software=null;
+                android.hardware.HardwareBuffer buf=null;
+                try{
+                    buf=result.getHardwareBuffer();
+                    if(buf!=null){
+                        hardware=Bitmap.wrapHardwareBuffer(buf,result.getColorSpace());
+                        if(hardware==null)hardware=Bitmap.wrapHardwareBuffer(buf,null);
+                    }
+                    if(hardware!=null){
+                        software=hardware.copy(Bitmap.Config.ARGB_8888,false);
+                        final Bitmap pixels=software;
+                        if(pixels!=null){
+                            out[0]=radioMode
+                                ?ImportPattern.detectFirstRadio(pixels.getWidth(),pixels.getHeight(),topAnchorY,pixels::getPixel)
+                                :ImportPattern.detectEnabledImportButton(pixels.getWidth(),pixels.getHeight(),pixels::getPixel);
+                        }
+                    }
+                }catch(Exception ignored){}
+                finally{
+                    if(software!=null)software.recycle();
+                    if(hardware!=null)hardware.recycle();
+                    if(buf!=null)buf.close();
+                    done.countDown();
+                }
+            }
+            @Override public void onFailure(int errorCode){done.countDown();}
+        });return null;});
+        done.await(3,TimeUnit.SECONDS);
+        return out[0];
+    }
+    int[] detectImportRadio(int topAnchorY)throws Exception{return sampleImportPixels(true,topAnchorY);}
+    int[] detectImportConfirm()throws Exception{return sampleImportPixels(false,0);}
     <T>T onMain(Callable<T> action)throws Exception{
         if(Looper.myLooper()==Looper.getMainLooper())return action.call();
         FutureTask<T> f=new FutureTask<>(action);main.post(f);

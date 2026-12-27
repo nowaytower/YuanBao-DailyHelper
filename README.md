@@ -7,7 +7,7 @@
 基于 Android 原生无障碍服务的腾讯元宝每日积分与自动兑换助手 · 纯净开源 · 本地运行
 
 <p align="center" style="display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap;">
-  <a href="https://github.com/Karos44/YuanBao-DailyHelper/releases/latest"><img src="https://img.shields.io/badge/Version-v1.0.67-3B82F6?style=flat-square" height="20" alt="Version" style="display: inline-block; vertical-align: middle;" /></a>
+  <a href="https://github.com/nowaytower/YuanBao-DailyHelper/releases/latest"><img src="https://img.shields.io/badge/Version-v1.0.69-3B82F6?style=flat-square" height="20" alt="Version" style="display: inline-block; vertical-align: middle;" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" height="20" alt="License: MIT" style="display: inline-block; vertical-align: middle;" /></a>
   <a href="https://linux.do/"><img src="https://img.shields.io/badge/Community-LINUX%20DO-06B6D4?style=flat-square" height="20" alt="LINUX DO" style="display: inline-block; vertical-align: middle;" /></a>
   <img src="https://img.shields.io/badge/Platform-Android%208.0%2B-A78BFA?style=flat-square" height="20" alt="Platform" style="display: inline-block; vertical-align: middle;" />
@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/Build-Native%20Java%20·%20Zero%20SDK-F59E0B?style=flat-square" height="20" alt="Native Java" style="display: inline-block; vertical-align: middle;" />
 </p>
 
-[下载最新版本](https://github.com/Karos44/YuanBao-DailyHelper/releases/latest) · [界面展示](#界面展示) · [快速上手](#快速上手) · [本地构建](#本地从源码构建)
+[下载最新版本](https://github.com/nowaytower/YuanBao-DailyHelper/releases/latest) · [界面展示](#界面展示) · [快速上手](#快速上手) · [本地构建](#本地从源码构建)
 
 </div>
 
@@ -57,7 +57,7 @@
 
 ## 快速上手
 
-1. 前往 [Releases](https://github.com/Karos44/YuanBao-DailyHelper/releases/latest) 下载最新的 `YuanBao-DailyHelper_v*.apk` 并安装（支持 **Android 8.0+**）。
+1. 前往 [Releases](https://github.com/nowaytower/YuanBao-DailyHelper/releases/latest) 下载最新的 `YuanBao-DailyHelper_v*.apk` 并安装（支持 **Android 8.0+**）。
 2. 打开「元宝助手」，点击主页 **「系统权限」** 卡片，按需开启权限：
 
 | 权限 | 是否必选 | 用途说明 |

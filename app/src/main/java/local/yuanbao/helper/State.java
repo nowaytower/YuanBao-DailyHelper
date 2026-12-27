@@ -194,7 +194,7 @@ final class State {
     static void clearTodayTasksFor(Context c,String acct){
         SharedPreferences.Editor ed=prefs(c).edit();
         for(String id:Rules.IDS){
-            if(prefs(c).getBoolean("selected_"+id,true)){
+            if(prefs(c).getBoolean("selected_"+id,Rules.defaultSelected(id))){
                 ed.remove("task_day_"+id);
                 if(acct!=null&&!acct.isEmpty())ed.remove("task_day_"+acct+"_"+id);
             }
@@ -246,7 +246,7 @@ final class State {
         int active=0,done=0;
         for(int i=0;i<Rules.IDS.length;i++){
             String id=Rules.IDS[i];
-            if(!sp.getBoolean("selected_"+id,true))continue;
+            if(!sp.getBoolean("selected_"+id,Rules.defaultSelected(id)))continue;
             String v=taskValue(c,acct,id);
             if("待检查".equals(v))return false;
             if(taskDetail(v).startsWith("今日无此任务"))continue;
@@ -267,7 +267,7 @@ final class State {
             b.append("当前账号：").append(activeProf.providerLabel()).append(" · ").append(activeProf.nickname).append("\n\n");
         }
         for(int i=0;i<Rules.IDS.length;i++){
-            String id=Rules.IDS[i];if(!prefs(c).getBoolean("selected_"+id,true))continue;
+            String id=Rules.IDS[i];if(!prefs(c).getBoolean("selected_"+id,Rules.defaultSelected(id)))continue;
             String v=taskValue(c,acct,id);
             if("待检查".equals(v))v="今日未检查";
             v=taskDetail(v);
