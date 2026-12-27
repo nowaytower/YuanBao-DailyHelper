@@ -25,12 +25,43 @@ final class Ui {
     static Ui read(TaskService service)throws Exception{
         return service.onMain(()->{
             if(android.os.Build.VERSION.SDK_INT>=33){try{service.clearCache();}catch(Throwable ignored){}}
-            AccessibilityNodeInfo root=targetRoot(service);
-            if(root==null)return null;
+            // 合并元宝的所有窗口（主界面 + 独立的弹窗/浮层窗口）。
+            // 奖励弹窗常是单独的 window，只读 targetRoot 会只见主界面不见弹窗，
+            // 表现为“恭喜获得 / 开心收下”完全不自动关闭、页面被挡住不动。
+            List<AccessibilityNodeInfo> roots=new ArrayList<>();
+            for(AccessibilityWindowInfo w:service.getWindows()){
+                AccessibilityNodeInfo r=w.getRoot();
+                if(r==null)continue;
+                Rect b=new Rect();w.getBoundsInScreen(b);long a=(long)b.width()*b.height();
+                if(w.getType()==AccessibilityWindowInfo.TYPE_APPLICATION&&!Engine.TARGET.equals(value(r.getPackageName()))&&w.isActive()&&a>100000){
+                    r.recycle();
+                    for(AccessibilityNodeInfo q:roots)q.recycle();
+                    roots.clear();
+                    return null;
+                }
+                if(Engine.TARGET.equals(value(r.getPackageName())))roots.add(r);
+                else r.recycle();
+            }
+            if(roots.isEmpty()){
+                AccessibilityNodeInfo fallback=service.getRootInActiveWindow();
+                if(fallback!=null&&Engine.TARGET.equals(value(fallback.getPackageName())))roots.add(fallback);
+                else if(fallback!=null)fallback.recycle();
+            }
+            if(roots.isEmpty())return null;
             try{
-                if(!root.refresh())return null;
-                Ui ui=new Ui();ui.copy(root,null,0);return ui;
-            }finally{root.recycle();}
+                Ui ui=new Ui();
+                boolean any=false;
+                for(AccessibilityNodeInfo r:roots){
+                    try{
+                        if(!r.refresh())continue;
+                        ui.copy(r,null,0);
+                        any=true;
+                    }catch(Throwable ignored){}
+                }
+                return any?ui:null;
+            }finally{
+                for(AccessibilityNodeInfo r:roots)r.recycle();
+            }
         });
     }
     static Ui readAnyActive(TaskService service)throws Exception{

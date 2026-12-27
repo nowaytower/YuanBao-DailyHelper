@@ -7,7 +7,7 @@
 基于 Android 原生无障碍服务的腾讯元宝每日积分与自动兑换助手 · 纯净开源 · 本地运行
 
 <p align="center" style="display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap;">
-  <a href="https://github.com/nowaytower/YuanBao-DailyHelper/releases/latest"><img src="https://img.shields.io/badge/Version-v1.0.70-3B82F6?style=flat-square" height="20" alt="Version" style="display: inline-block; vertical-align: middle;" /></a>
+  <a href="https://github.com/nowaytower/YuanBao-DailyHelper/releases/latest"><img src="https://img.shields.io/badge/Version-v1.0.71-3B82F6?style=flat-square" height="20" alt="Version" style="display: inline-block; vertical-align: middle;" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square" height="20" alt="License: MIT" style="display: inline-block; vertical-align: middle;" /></a>
   <a href="https://linux.do/"><img src="https://img.shields.io/badge/Community-LINUX%20DO-06B6D4?style=flat-square" height="20" alt="LINUX DO" style="display: inline-block; vertical-align: middle;" /></a>
   <img src="https://img.shields.io/badge/Platform-Android%208.0%2B-A78BFA?style=flat-square" height="20" alt="Platform" style="display: inline-block; vertical-align: middle;" />
