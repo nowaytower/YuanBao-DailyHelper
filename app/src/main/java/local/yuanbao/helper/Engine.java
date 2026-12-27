@@ -652,6 +652,15 @@ class Engine {
         return foundAll;
     }
 
+    private static String scanSignature(Map<String,TaskInfo> map){
+        StringBuilder b=new StringBuilder();
+        for(String id:Rules.IDS){
+            TaskInfo i=map.get(id);
+            b.append(id).append(i.present?1:0).append(':').append(i.done).append('/').append(i.total).append(';');
+        }
+        return b.toString();
+    }
+
     private Map<String,TaskInfo> scanFrames()throws Exception{
         Map<String,TaskInfo> map=new LinkedHashMap<>();
         for(String id:Rules.IDS)map.put(id,new TaskInfo());
@@ -667,7 +676,9 @@ class Engine {
         boolean sawMergedFun=false,sawStandaloneSameTemplate=false;
         int steps=0;
         String stopReason="max_steps";
-        for(int step=0;step<=13;step++){
+        String lastSig="";
+        int stall=0;
+        for(int step=0;step<=19;step++){
             steps=step+1;
             Ui u=waitPage(5000);
             requireUnblocked();
@@ -680,6 +691,8 @@ class Engine {
                 if(pts>=0)State.setLastPoints(context,pts);
             }
             int foundAll=mergeScanFrame(u,map);
+            String sig=scanSignature(map);
+            if(sig.equals(lastSig))stall++; else {lastSig=sig;stall=0;}
             if(foundAll==Rules.IDS.length){
                 stopReason="all";
                 break;
@@ -688,7 +701,14 @@ class Engine {
                 stopReason="bottom";
                 break;
             }
-            if(step==13){
+            if(stall>=5){
+                // Page may keep animating (countdowns/refresh) so the pixel/text fingerprint never
+                // settles; having discovered nothing new for 5 swipes in a row means we've seen the
+                // whole task list. Stop as "bottom" and keep every absent task as 今日无此任务.
+                stopReason="bottom_stall";
+                break;
+            }
+            if(step==19){
                 // Only treat missing cards as incomplete scan if the page was still moving.
                 if(tracker.unchanged==0){
                     stopReason="incomplete";

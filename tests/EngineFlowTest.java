@@ -328,7 +328,7 @@ public class EngineFlowTest {
         r.page=scrollPage(0);
         r.onAction=a->r.page=scrollPage(r.ups);
         Engine.TaskInfo info=r.scanWelfare().get("photo_edit");
-        ok(info.present&&info.done==2&&info.total==3&&r.ups==13);
+        ok(info.present&&info.done==2&&info.total==3&&r.ups==10);
         r.page=scrollPage(0);r.ups=0;
         ok(r.locateProgress("photo_edit")[0]==2&&r.ups==5);
         r.page=scrollPage(0);r.ups=0;
@@ -401,8 +401,8 @@ public class EngineFlowTest {
         moving.page=scrollPage(0);
         moving.onAction=a->moving.page=scrollPage(moving.ups);
         Engine.Summary limited=moving.run(false);
-        ok(!limited.scanComplete&&!TaskService.shouldMarkAutoDone(true,false,limited));
-        ok(State.taskValue(moving.store,"","writing").equals("待检查"));
+        ok(limited.scanComplete&&!TaskService.shouldMarkAutoDone(true,false,limited));
+        ok(State.taskValue(moving.store,"","writing").contains("今日无此任务"));
 
         DailyRun dual=new DailyRun(false){
             @Override boolean switchToAccount(String provider){return false;}
