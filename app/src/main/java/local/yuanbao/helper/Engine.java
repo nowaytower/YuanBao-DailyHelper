@@ -9,8 +9,13 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.*;
 
 class Engine {
-    static final String TARGET="com.tencent.hunyuan.app.chat";
+    static final String DEFAULT_TARGET="com.tencent.hunyuan.app.chat";
+    // 当前运行目标（主元宝或「元宝2/元宝3…」分身包名）；默认主元宝，分身顺序运行见 TaskService.startTasks。
+    static volatile String TARGET=DEFAULT_TARGET;
     static final String FUN="点击查看趣味内容";
+    static void useTarget(String pkg){TARGET=(pkg==null||pkg.isEmpty())?DEFAULT_TARGET:pkg;}
+    static boolean isCloneTarget(){return !DEFAULT_TARGET.equals(TARGET);}
+    static String cloneAcctKey(){return Targets.acctKey(TARGET);}
 
     static class Locked extends Exception{}
     static class Summary {
@@ -893,7 +898,7 @@ class Engine {
     Summary run(boolean checkOnly)throws Exception{
         Summary first=runSingleAccount(checkOnly,"");
         if(!first.scanComplete)return first;
-        if(!checkOnly&&Accounts.isDualSwitchEnabled(context)){
+        if(!checkOnly&&!isCloneTarget()&&Accounts.isDualSwitchEnabled(context)){
             String firstId=Accounts.activeId(context);
             if(!firstId.isEmpty()){
                 String secondId=Accounts.otherId(firstId);
@@ -942,10 +947,13 @@ class Engine {
         learningDrafts=new Ui.LearningDrafts();
         if(init.chatReady())learningDrafts.remember(init);
 
+        // 分身 App（元宝2/元宝3…）有自己独立的登录态，不参与主 App 的微信/QQ 双号槽位匹配；
+        // 状态键用「c:<包名>」隔离，避免清空/覆盖主账号进度。
+        final boolean cloneInstance=isCloneTarget();
         // Fast passive account sync: match greeting nickname on current page, or sidebar nickname when 2 slots exist.
-        String fastNick=init.homeGreetingNickname();
+        String fastNick=cloneInstance?"":init.homeGreetingNickname();
         boolean singleSlotNickMismatch=false;
-        if(init.drawerOpen()){
+        if(!cloneInstance&&init.drawerOpen()){
             String sidebar=init.findSidebarNickname(init.findSidebarAvatar(metrics().heightPixels));
             if(!sidebar.isEmpty()){
                 if(!fastNick.isEmpty()&&!Rules.normalized(sidebar).equals(Rules.normalized(fastNick)))
@@ -958,11 +966,11 @@ class Engine {
                 fastNick=sidebar;
             }
         }
-        if(hintProvider!=null&&!hintProvider.isEmpty()){
+        if(!cloneInstance&&hintProvider!=null&&!hintProvider.isEmpty()){
             if(!fastNick.isEmpty()&&!canAccept(hintProvider,fastNick))
                 throw new IllegalStateException("切换后昵称与目标账号不符");
             Accounts.setActiveId(context,hintProvider);
-        }else{
+        }else if(!cloneInstance){
             String matched=!fastNick.isEmpty()?Accounts.findSlotByNickname(context,fastNick):"";
             if(!matched.isEmpty()){
                 Accounts.setActiveId(context,matched);
@@ -993,7 +1001,7 @@ class Engine {
             if(!recoverToHome())throw blocked;
             center(false);
         }
-        final String acct=Accounts.activeId(context);
+        final String acct=cloneInstance?cloneAcctKey():Accounts.activeId(context);
         String tag=acct.isEmpty()?"":"["+Accounts.providerLabel(acct)+"] ";
         log(tag+"正在扫描今日成长中心任务列表…");
         Map<String,TaskInfo> scanned=scanWelfare();
@@ -1059,7 +1067,9 @@ class Engine {
             else summary.failed++;
         }
         check();
-        if(!acct.isEmpty()){
+        if(Targets.isCloneAcct(acct)){
+            State.saveCloneSummary(context,acct,doneCount,activeCount);
+        }else if(!acct.isEmpty()){
             Accounts.updateTaskSummary(context,acct,doneCount,activeCount);
         }
         if(singleSlotNickMismatch){

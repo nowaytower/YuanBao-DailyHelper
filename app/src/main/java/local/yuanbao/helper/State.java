@@ -158,7 +158,32 @@ final class State {
     }
 
     static synchronized void setLastPoints(Context c,int pts){
+        if(Engine.isCloneTarget()){
+            // 分身正在运行：积分记到分身自己的键，避免覆盖主账号余额。
+            String key=Engine.cloneAcctKey();
+            prefs(c).edit().putInt("acct_"+key+"_points",pts).putString("acct_"+key+"_points_day",day()).apply();
+            return;
+        }
         Accounts.updatePoints(c,Accounts.activeId(c),pts);
+    }
+
+    /** 分身最近一次读到的积分（仅当天有效，-1=未知）。 */
+    static synchronized int clonePoints(Context c,String acct){
+        SharedPreferences sp=prefs(c);
+        if(!day().equals(sp.getString("acct_"+acct+"_points_day","")))return -1;
+        return sp.getInt("acct_"+acct+"_points",-1);
+    }
+
+    /** 分身本次运行的任务统计（done/total，仅当天有效，null=无记录）。 */
+    static void saveCloneSummary(Context c,String acct,int done,int total){
+        prefs(c).edit().putString("csum_"+acct+"_day",day())
+            .putInt("csum_"+acct+"_done",done).putInt("csum_"+acct+"_total",total).apply();
+    }
+
+    static int[] cloneSummary(Context c,String acct){
+        SharedPreferences sp=prefs(c);
+        if(!day().equals(sp.getString("csum_"+acct+"_day","")))return null;
+        return new int[]{sp.getInt("csum_"+acct+"_done",0),sp.getInt("csum_"+acct+"_total",0)};
     }
 
     static synchronized String lastRedeemSummary(Context c){
@@ -184,7 +209,9 @@ final class State {
     }
 
     static void saveTaskValue(Context c,String acct,String id,String value){
-        SharedPreferences.Editor ed=prefs(c).edit().putString("task_day_"+id,day()).putString("task_"+id,value);
+        SharedPreferences.Editor ed=prefs(c).edit();
+        // 分身（c:包名）不写主账号共用的无前缀键，避免污染主元宝/默认状态。
+        if(!Targets.isCloneAcct(acct))ed.putString("task_day_"+id,day()).putString("task_"+id,value);
         if(acct!=null&&!acct.isEmpty()){
             ed.putString("task_day_"+acct+"_"+id,day()).putString("task_"+acct+"_"+id,value);
         }
@@ -195,7 +222,7 @@ final class State {
         SharedPreferences.Editor ed=prefs(c).edit();
         for(String id:Rules.IDS){
             if(prefs(c).getBoolean("selected_"+id,Rules.defaultSelected(id))){
-                ed.remove("task_day_"+id);
+                if(!Targets.isCloneAcct(acct))ed.remove("task_day_"+id);
                 if(acct!=null&&!acct.isEmpty())ed.remove("task_day_"+acct+"_"+id);
             }
         }
@@ -241,8 +268,12 @@ final class State {
     }
 
     static boolean isTodayAllCompleted(Context c){
+        return isAccountAllCompleted(c,Accounts.activeId(c));
+    }
+
+    /** 指定账号（或分身键 c:<包名>）今日勾选任务是否全部完成。 */
+    static boolean isAccountAllCompleted(Context c,String acct){
         SharedPreferences sp=prefs(c);
-        String acct=Accounts.activeId(c);
         int active=0,done=0;
         for(int i=0;i<Rules.IDS.length;i++){
             String id=Rules.IDS[i];
@@ -254,6 +285,14 @@ final class State {
             if(isTaskCompletedValue(v))done++;
         }
         return active>0&&done==active;
+    }
+
+    /** 所有已勾选的元宝分身今天是否都已完成（无分身启用时返回 true）。 */
+    static boolean isCloneAllCompleted(Context c){
+        for(Targets.Target t:Targets.enabledClones(c)){
+            if(!isAccountAllCompleted(c,Targets.acctKey(t.pkg)))return false;
+        }
+        return true;
     }
 
     static boolean unlocked(Context c){

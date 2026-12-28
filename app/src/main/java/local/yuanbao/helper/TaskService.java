@@ -6,6 +6,7 @@ import android.graphics.Path;
 import android.graphics.Bitmap;
 import android.os.*;
 import android.view.accessibility.*;
+import java.util.*;
 import java.util.concurrent.*;
 
 public class TaskService extends AccessibilityService {
@@ -28,7 +29,25 @@ public class TaskService extends AccessibilityService {
         IntentFilter filter=new IntentFilter(Intent.ACTION_USER_PRESENT);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(screenReceiver,filter,Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(screenReceiver,filter);
+        refreshTargetPackages();
         State.log(this,"无障碍服务已连接");Schedule.set(this);Schedule.resume(this);
+    }
+    /** 把已安装的元宝/元宝2/元宝3… 分身包名并入无障碍监听范围（accessibility.xml 只写了主元宝）。 */
+    void refreshTargetPackages(){
+        try{
+            AccessibilityServiceInfo info=getServiceInfo();
+            if(info==null)return;
+            LinkedHashSet<String> names=new LinkedHashSet<>();
+            names.add(getPackageName());
+            names.add(Engine.DEFAULT_TARGET);
+            for(Targets.Target t:Targets.discover(this))names.add(t.pkg);
+            info.packageNames=names.toArray(new String[0]);
+            setServiceInfo(info);
+        }catch(Throwable ignored){}
+    }
+    static void refreshTargetPackagesIfReady(){
+        TaskService svc=current;
+        if(svc!=null)svc.refreshTargetPackages();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event){
         if(event.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED&&event.getClassName()!=null){
@@ -88,16 +107,42 @@ public class TaskService extends AccessibilityService {
             String reportTitle=checkOnly?"今日进度检查结果":"任务运行结果";
             String reportReason="";
             try{
+                refreshTargetPackages();
+                List<Targets.Target> targets=Targets.runTargets(this);
                 PowerManager pm=getSystemService(PowerManager.class);
                 wake=pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK,"YuanbaoHelper:run");
-                wake.acquire((Accounts.isDualSwitchEnabled(this)&&!checkOnly?31:15)*60*1000L);
-                bringYuanbaoForward();
-                Engine.Summary summary=new Engine(this).run(checkOnly);
-                if(shouldMarkAutoDone(automatic,checkOnly,summary))State.prefs(this).edit().putString("auto_done",State.day()).apply();
-                reportReason=reportReason(checkOnly,summary);
-                if(!summary.scanComplete)reportTitle="任务扫描中断";
-                else if(!summary.switchFailure.isEmpty())reportTitle="第二账号未执行";
-                else if(summary.failed>0)reportTitle="任务运行完成（部分未完成）";
+                long minutes=(Accounts.isDualSwitchEnabled(this)&&!checkOnly?31:15);
+                if(targets.size()>1)minutes+=(targets.size()-1)*20L;
+                wake.acquire(minutes*60*1000L);
+                Engine.Summary total=new Engine.Summary();
+                total.scanComplete=true;
+                StringBuilder perTarget=new StringBuilder();
+                boolean multi=targets.size()>1;
+                boolean autoDoneOk=automatic&&!checkOnly;
+                for(int i=0;i<targets.size();i++){
+                    if(cancelled)break;
+                    Targets.Target t=targets.get(i);
+                    Engine.useTarget(t.pkg);
+                    if(multi)State.log(this,"── 分身 "+(i+1)+"/"+targets.size()+"："+t.label+" ──");
+                    bringYuanbaoForward();
+                    Engine.Summary one=new Engine(this).run(checkOnly);
+                    if(!shouldMarkAutoDone(true,checkOnly,one))autoDoneOk=false;
+                    total.completed+=one.completed;
+                    total.skipped+=one.skipped;
+                    total.failed+=one.failed;
+                    if(!one.scanComplete)total.scanComplete=false;
+                    if(total.switchFailure.isEmpty())total.switchFailure=one.switchFailure;
+                    if(multi)perTarget.append("· ").append(t.label).append("：完成 ").append(one.completed).append(" 项")
+                        .append(one.failed>0?"（"+one.failed+" 项未完成）":"").append('\n');
+                    if(!one.scanComplete)break;
+                }
+                if(autoDoneOk&&total.completed>0&&total.failed==0&&total.switchFailure.isEmpty())
+                    State.prefs(this).edit().putString("auto_done",State.day()).apply();
+                reportReason=reportReason(checkOnly,total);
+                if(multi&&perTarget.length()>0)reportReason=perTarget.toString()+reportReason;
+                if(!total.scanComplete)reportTitle="任务扫描中断";
+                else if(!total.switchFailure.isEmpty())reportTitle="第二账号未执行";
+                else if(total.failed>0)reportTitle="任务运行完成（部分未完成）";
                 State.log(this,reportReason);
             }catch(Engine.Locked e){
                 if(automatic)State.prefs(this).edit().putString("pending",State.day()).putBoolean("pending_check",checkOnly).apply();
@@ -109,6 +154,7 @@ public class TaskService extends AccessibilityService {
                 reportTitle=cancelled?"运行已停止":"任务运行出错";
                 State.log(this,reportReason);
             }finally{
+                Engine.useTarget(Engine.DEFAULT_TARGET);
                 OverlayNotice.dismiss(this);
                 try{if(wake!=null&&wake.isHeld())wake.release();}catch(RuntimeException ignored){}
                 finishRun(reportTitle,reportReason);
@@ -127,6 +173,8 @@ public class TaskService extends AccessibilityService {
     synchronized void startRecordCurrentAccount(){
         if(running){State.log(this,"已有任务运行中");return;}
         if(!State.unlocked(this)){State.publishReport(this,"等待解锁","请先解锁屏幕再录入账号。");return;}
+        Engine.useTarget(Engine.DEFAULT_TARGET);
+        refreshTargetPackages();
         running=true;cancelled=false;checking=true;
         State.prefs(this).edit().putBoolean("report_pending",false).apply();
         State.startRunSession(this,"录入当前账号");
@@ -177,6 +225,8 @@ public class TaskService extends AccessibilityService {
     synchronized void startSwitchAndRecord(String targetProvider){
         if(running){State.log(this,"已有任务运行中");return;}
         if(!State.unlocked(this)){State.publishReport(this,"等待解锁","请先解锁屏幕再切换账号。");return;}
+        Engine.useTarget(Engine.DEFAULT_TARGET);
+        refreshTargetPackages();
         running=true;cancelled=false;checking=true;
         State.prefs(this).edit().putBoolean("report_pending",false).apply();
         String label=Accounts.providerLabel(targetProvider);

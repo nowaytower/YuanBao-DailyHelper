@@ -63,6 +63,7 @@ public final class Accounts {
     public static String providerLabel(String id) {
         if (QQ.equals(id)) return "QQ";
         if (WX.equals(id)) return "微信";
+        if (Targets.isCloneAcct(id)) return "分身";
         return "默认";
     }
 

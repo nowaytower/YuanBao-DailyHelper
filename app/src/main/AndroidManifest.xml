@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.yuanbao.helper" android:versionCode="65" android:versionName="1.0.71">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.yuanbao.helper" android:versionCode="66" android:versionName="1.0.72">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -13,6 +13,11 @@
         <package android:name="com.tencent.hunyuan.app.chat" />
         <package android:name="com.tencent.mm" />
         <package android:name="com.tencent.mobileqq" />
+        <!-- 探测桌面上的元宝分身应用（元宝2、元宝3…） -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
     <application android:label="元宝助手" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme" android:allowBackup="false" android:debuggable="true" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true">

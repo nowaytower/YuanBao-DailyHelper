@@ -515,6 +515,12 @@ public class MainActivity extends Activity {
                .append(':').append(p.todayDone).append('/').append(p.todayTotal)
                .append(':').append(Accounts.redeemItemsFor(this,p.id).size()).append(';');
         }
+        for(Targets.Target t:Targets.clones(this)){
+            sig.append(t.pkg).append('=').append(Targets.isEnabled(this,t.pkg));
+            int[] cs=State.cloneSummary(this,Targets.acctKey(t.pkg));
+            if(cs!=null)sig.append(':').append(cs[0]).append('/').append(cs[1]);
+            sig.append(':').append(State.clonePoints(this,Targets.acctKey(t.pkg))).append(';');
+        }
         String s=sig.toString();
         if(!force&&s.equals(lastMineSignature))return;
         lastMineSignature=s;
@@ -545,6 +551,7 @@ public class MainActivity extends Activity {
             });
             emptyCard.addView(recBtn,new LinearLayout.LayoutParams(-1,dp(44)));
             mineCardsHost.addView(emptyCard,new LinearLayout.LayoutParams(-1,-2));
+            appendCloneAppsSection();
             return;
         }
 
@@ -602,6 +609,57 @@ public class MainActivity extends Activity {
             Accounts.Profile second=profiles.get(1);
             mineCardsHost.addView(buildAccountCard(second,second.id.equals(activeId),true),new LinearLayout.LayoutParams(-1,-2));
         }
+        appendCloneAppsSection();
+    }
+
+    private void appendCloneAppsSection(){
+        List<Targets.Target> clones=Targets.clones(this);
+        if(clones.isEmpty())return;
+        addGap(mineCardsHost,16);
+        mineCardsHost.addView(buildCloneAppsCard(clones),new LinearLayout.LayoutParams(-1,-2));
+    }
+
+    /** 「元宝分身应用」卡片：列出桌面上的元宝2/元宝3… 分身，逐个开关是否参与顺序运行。 */
+    private View buildCloneAppsCard(List<Targets.Target> clones){
+        LinearLayout card=new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(18),dp(18),dp(18),dp(14));
+        card.setBackground(new AeroUi.GlassDrawable(dp(22),false));
+        card.addView(tv("元宝分身应用",16.5f,INK,cnFont,true));
+        addGap(card,6);
+        TextView tip=tv("已识别桌面上的「元宝2」「元宝3」… 分身应用；开启后按 元宝 → 元宝2 → 元宝3 顺序依次跑完各自任务，积分各自累计。",12.5f,SUB,cnFont,false);
+        tip.setLineSpacing(dp(3),1f);
+        card.addView(tip);
+        addGap(card,8);
+        for(final Targets.Target t:clones){
+            LinearLayout row=new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0,dp(8),0,dp(4));
+            LinearLayout col=new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(tv(t.label,15f,INK,cnFont,true));
+            addGap(col,2);
+            String prog="";
+            int[] sum=State.cloneSummary(this,Targets.acctKey(t.pkg));
+            int pts=State.clonePoints(this,Targets.acctKey(t.pkg));
+            if(sum!=null)prog="今日 "+sum[0]+"/"+sum[1]+" 项";
+            if(pts>=0)prog+=(prog.isEmpty()?"":" · ")+pts+" 积分";
+            if(prog.isEmpty())prog=t.pkg;
+            col.addView(tv(prog,11.5f,SUB,cnFont,false));
+            row.addView(col,new LinearLayout.LayoutParams(0,-2,1));
+            row.addView(hSpace(10));
+            AeroUi.MechanicalSwitch sw=new AeroUi.MechanicalSwitch(this,Targets.isEnabled(this,t.pkg));
+            sw.setOnToggle(on->{
+                Targets.setEnabled(this,t.pkg,on);
+                TaskService.refreshTargetPackagesIfReady();
+                refreshMineCards(true);
+                update();
+            });
+            row.addView(sw,new LinearLayout.LayoutParams(dp(58),dp(31)));
+            card.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        }
+        return card;
     }
 
     private View buildDualSwitchBridge(boolean unlocked,boolean dualOn){
@@ -1673,7 +1731,7 @@ public class MainActivity extends Activity {
 
     private void handleRunAction(){
         if(TaskService.current!=null&&TaskService.current.running)return;
-        if(!Accounts.isDualSwitchEnabled(this)&&State.isTodayAllCompleted(this)){
+        if(!Accounts.isDualSwitchEnabled(this)&&State.isTodayAllCompleted(this)&&State.isCloneAllCompleted(this)){
             boolean mightRedeem=false;
             if(State.isAutoRedeemEnabled(this)){
                 List<MallCatalog.Item> picked=MallCatalog.sortedForRedeem(State.redeemItems(this));
@@ -1712,7 +1770,7 @@ public class MainActivity extends Activity {
 
     private void handleCheckProgress(){
         if(TaskService.current!=null&&TaskService.current.running)return;
-        if(State.isTodayAllCompleted(this)){
+        if(State.isTodayAllCompleted(this)&&State.isCloneAllCompleted(this)){
             LinearLayout box=new LinearLayout(this);
             box.setPadding(dp(16),dp(18),dp(16),dp(18));
             box.setBackground(new AeroUi.GlassDrawable(dp(14),true));

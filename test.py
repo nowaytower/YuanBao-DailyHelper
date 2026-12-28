@@ -85,7 +85,7 @@ def main():
                     "-d", str(flow)] + [str(p) for p in replay], check=True)
     subprocess.run([str(java), "-cp", str(flow) + os.pathsep + cp,
                     "local.yuanbao.helper.EngineFlowTest"], check=True)
-    for main_cls in ["RulesTest", "local.yuanbao.helper.UiTest", "local.yuanbao.helper.UpdateCacheTest", "local.yuanbao.helper.UpdateTransferTest"]:
+    for main_cls in ["RulesTest", "local.yuanbao.helper.TargetsTest", "local.yuanbao.helper.UiTest", "local.yuanbao.helper.UpdateCacheTest", "local.yuanbao.helper.UpdateTransferTest"]:
         subprocess.run([str(java), "-cp", str(out) + os.pathsep + str(android), main_cls], check=True)
 
 
